@@ -313,9 +313,13 @@ function ProjectRow({
         </span>
         <span
           className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
-          title={`${project.issueCount} ${project.issueCount === 1 ? "issue" : "issues"}, ${project.openIssueCount} open`}
+          title={
+            project.openIssueCount === 1
+              ? "1 unresolved issue"
+              : `${project.openIssueCount} unresolved issues`
+          }
         >
-          {project.issueCount}
+          {project.openIssueCount}
         </span>
       </div>
     </li>

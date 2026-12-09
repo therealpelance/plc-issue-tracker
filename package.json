@@ -10,7 +10,7 @@
     "build": "tsc -b && vite build",
     "start": "electron .",
     "dist": "npm run build && electron-builder",
-    "test": "node --experimental-sqlite --test scripts/check-db.mjs",
+    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit"

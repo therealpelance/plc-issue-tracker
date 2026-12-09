@@ -34,6 +34,11 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { unwrap } from "@/lib/api"
 import { formatDate, messageOf } from "@/lib/format"
+import {
+  sortDirectionLabel,
+  sortIssues,
+  type IssueSort,
+} from "@/lib/sort-issues"
 import type {
   Issue,
   IssueInput,
@@ -86,6 +91,8 @@ function Tracker({ api }: { api: RungbookApi }) {
   const [typeFilter, setTypeFilter] = useState("all")
   const [programFilter, setProgramFilter] = useState("all")
   const [routineFilter, setRoutineFilter] = useState("all")
+  const [sortKey, setSortKey] = useState<IssueSort>("recent")
+  const [sortAscending, setSortAscending] = useState(false)
   const [nameRequest, setNameRequest] = useState<NameRequest | null>(null)
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
   const [programsOpen, setProgramsOpen] = useState(false)
@@ -189,6 +196,11 @@ function Tracker({ api }: { api: RungbookApi }) {
     })
   }, [issues, programFilter, query, routineFilter, statusFilter, typeFilter])
 
+  const visibleIssues = useMemo(
+    () => sortIssues(filtered, sortKey, sortAscending),
+    [filtered, sortAscending, sortKey]
+  )
+
   const openCount = issues.filter((issue) => issue.status === "open").length
   const resolvedCount = issues.length - openCount
 
@@ -203,6 +215,8 @@ function Tracker({ api }: { api: RungbookApi }) {
     setTypeFilter("all")
     setProgramFilter("all")
     setRoutineFilter("all")
+    setSortKey("recent")
+    setSortAscending(false)
     setBanner(null)
   }
 
@@ -531,6 +545,37 @@ function Tracker({ api }: { api: RungbookApi }) {
                   options={routines}
                 />
               ) : null}
+              <div className="flex items-center gap-1">
+                <Select
+                  value={sortKey}
+                  onValueChange={(value) => {
+                    const next = value as IssueSort
+                    setSortKey(next)
+                    setSortAscending(next !== "recent")
+                  }}
+                >
+                  <SelectTrigger className="w-36" aria-label="Sort issues">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value="recent">Recent</SelectItem>
+                    <SelectItem value="type">Type</SelectItem>
+                    <SelectItem value="program">Program</SelectItem>
+                    <SelectItem value="routine">Routine</SelectItem>
+                    <SelectItem value="rung">Rung</SelectItem>
+                    <SelectItem value="status">Status</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Reverse sort order"
+                  onClick={() => setSortAscending((current) => !current)}
+                >
+                  {sortDirectionLabel(sortKey, sortAscending)}
+                </Button>
+              </div>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -570,7 +615,7 @@ function Tracker({ api }: { api: RungbookApi }) {
                 </p>
               ) : (
                 <ul>
-                  {filtered.map((issue) => (
+                  {visibleIssues.map((issue) => (
                     <li
                       key={issue.id}
                       className="flex items-start gap-3 border-b px-5 py-3"

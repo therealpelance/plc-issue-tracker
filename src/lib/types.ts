@@ -76,6 +76,7 @@ export type IssueHubApi = {
   showDatabaseFile: () => Promise<ApiResult<null>>
   copyText: (text: string) => Promise<ApiResult<null>>
   onOpenSettings: (callback: () => void) => () => void
+  onOpenAppearance: (callback: () => void) => () => void
   listProjects: () => Promise<ApiResult<Project[]>>
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>

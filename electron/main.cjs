@@ -248,6 +248,10 @@ function installMenu() {
       label: "File",
       submenu: [
         {
+          label: "Appearance",
+          click: () => mainWindow?.webContents.send("appearance:open"),
+        },
+        {
           label: "Database settings",
           accelerator: "CmdOrCtrl+,",
           click: () => mainWindow?.webContents.send("settings:open"),

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { ChevronRight, Database, Pencil, Plus, Trash2 } from "lucide-react"
+import { ChevronRight, Database, Palette, Pencil, Plus, Trash2 } from "lucide-react"
 import { cn } from "cn"
+import { AppearanceDialog } from "@/components/appearance-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
 import { LadderMark } from "@/components/ladder-mark"
 import {
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { unwrap } from "@/lib/api"
+import { applyTheme, storedTheme, type ThemeId } from "@/lib/themes"
 import {
   dueAttention,
   formatDueDate,
@@ -123,6 +125,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [currentUser, setCurrentUser] = useState<string | null>(null)
   const [connection, setConnection] = useState<DatabaseSettings | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
 
   useEffect(() => {
@@ -142,6 +146,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   }, [api])
 
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
+  useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
 
   useEffect(() => {
     let cancelled = false
@@ -448,6 +453,14 @@ function Tracker({ api }: { api: IssueHubApi }) {
     refresh()
   }
 
+  const appearanceDialog = appearanceOpen ? (
+    <AppearanceDialog
+      themeId={themeId}
+      onOpenChange={setAppearanceOpen}
+      onChange={(id) => setThemeId(applyTheme(id))}
+    />
+  ) : null
+
   const settingsDialog =
     settingsOpen && connection ? (
       <DatabaseDialog
@@ -478,6 +491,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
             Database settings
           </Button>
         </ScreenMessage>
+        {appearanceDialog}
         {settingsDialog}
       </>
     )
@@ -489,6 +503,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         <ScreenMessage title="Opening your projects" user={currentUser}>
           IssueHub is opening the shared database.
         </ScreenMessage>
+        {appearanceDialog}
         {settingsDialog}
       </>
     )
@@ -514,6 +529,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
             </Button>
           </div>
         </ScreenMessage>
+        {appearanceDialog}
         {settingsDialog}
       </>
     )
@@ -563,6 +579,14 @@ function Tracker({ api }: { api: IssueHubApi }) {
             onClick={() => setTypesOpen(true)}
           >
             Issue types
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            onClick={() => setAppearanceOpen(true)}
+          >
+            <Palette />
+            Appearance
           </Button>
           <Button
             variant="ghost"
@@ -1012,6 +1036,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         />
       ) : null}
 
+      {appearanceDialog}
       {settingsDialog}
 
       <AlertDialog

@@ -1,4 +1,11 @@
-export type ThemeId = "shop" | "night" | "blueprint" | "contrast" | "copper"
+export type ThemeId =
+  | "shop"
+  | "night"
+  | "ember"
+  | "signal"
+  | "blueprint"
+  | "contrast"
+  | "copper"
 
 export type ThemeOption = {
   id: ThemeId
@@ -19,6 +26,18 @@ export const THEMES: ThemeOption[] = [
     name: "Night shift",
     description: "Dark green with amber controls.",
     swatches: ["#1a2420", "#242e2a", "#e0a04a"],
+  },
+  {
+    id: "ember",
+    name: "Ember",
+    description: "Dark mode in red.",
+    swatches: ["#2a1214", "#24181a", "#e06060"],
+  },
+  {
+    id: "signal",
+    name: "Signal",
+    description: "Dark mode in blue.",
+    swatches: ["#12182c", "#161c2e", "#7eb6f0"],
   },
   {
     id: "blueprint",

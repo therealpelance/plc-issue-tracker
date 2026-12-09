@@ -50,7 +50,7 @@ That opens the IssueHub window. Use Database settings to point it at a database 
 
 ## Add records from the command line
 
-The `issuehub` command reads and writes the same database file the app opens. It needs Node.js 22 or newer. Repeat `--database` with the shared file, or set `ISSUEHUB_DATABASE` to that path.
+The `issuehub` command uses the same database file the app opens. Repeat `--database` with the shared file, or set `ISSUEHUB_DATABASE` to that path. `list issues` requires Node.js 22.12 or newer and an existing, compatible database. It opens the file read-only and does not migrate the schema or seed issue types.
 
 ```bash
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add project "Line 3 Packer"

@@ -7,13 +7,14 @@ const require = createRequire(import.meta.url)
 const db = require("../electron/db.cjs")
 const { currentUser } = require("../electron/user.cjs")
 
-const HELP = `IssueHub adds projects, programs, routines, and issues to the shared database file.
+const HELP = `IssueHub adds projects, programs, routines, and issues to the shared database file, and lists the issues on a project.
 
 Usage
   issuehub --database <file> add project <name>
   issuehub --database <file> add program --project <project> <name>
   issuehub --database <file> add routine --project <project> <name>
   issuehub --database <file> add issue --project <project> --name <name> [options]
+  issuehub --database <file> list issues --project <project>
 
 The database file is the same one IssueHub opens from Database settings.
 Set ISSUEHUB_DATABASE to avoid repeating --database.
@@ -33,6 +34,7 @@ Examples
   issuehub --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" AutoCycle
   issuehub --database /mnt/plc/issuehub.sqlite add issue --project "Line 3 Packer" \\
     --name "Conveyor will not restart" --program MainProgram --routine AutoCycle --rung 14
+  issuehub --database /mnt/plc/issuehub.sqlite list issues --project "Line 3 Packer"
 `
 
 const command = parse(process.argv.slice(2))
@@ -58,10 +60,52 @@ function run(command) {
     throw new Error("Pass the database file path, not a web address.")
   }
   db.openDatabase(path.resolve(command.database))
-  if (command.action === "project") addProject(command)
+  if (command.verb === "list") listIssues(command)
+  else if (command.action === "project") addProject(command)
   else if (command.action === "program") addProgram(command)
   else if (command.action === "routine") addRoutine(command)
   else addIssue(command)
+}
+
+function listIssues(command) {
+  const project = requireProject(command)
+  const issues = db.listIssues(project.id)
+  if (issues.length === 0) {
+    console.log(`No issues on "${project.name}".`)
+    return
+  }
+  const noun = issues.length === 1 ? "issue" : "issues"
+  console.log(`${issues.length} ${noun} on "${project.name}"`)
+  for (const issue of issues) {
+    console.log("")
+    console.log(issue.name)
+    console.log(`  ${describeIssue(issue)}`)
+    console.log(`  id: ${issue.id}`)
+  }
+}
+
+function describeIssue(issue) {
+  const parts = [
+    issue.status,
+    issue.typeName ?? "Type",
+    priorityLabel(issue.priority),
+  ]
+  if (issue.programName) parts.push(issue.programName)
+  if (issue.routineName) parts.push(issue.routineName)
+  if (issue.rung) parts.push(`rung ${issue.rung}`)
+  if (issue.dueDate) parts.push(`due ${formatDue(issue.dueDate)}`)
+  return parts.join(" · ")
+}
+
+function priorityLabel(value) {
+  const name = String(value || "medium")
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+function formatDue(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return value
+  return `${match[2]}/${match[3]}/${match[1]}`
 }
 
 function addProject(command) {
@@ -173,6 +217,7 @@ function parse(argv) {
   const command = {
     help: false,
     database: process.env.ISSUEHUB_DATABASE || "",
+    verb: null,
     action: null,
     project: "",
     name: "",
@@ -220,12 +265,22 @@ function parse(argv) {
     positionals.push(arg)
   }
   if (command.help && positionals.length === 0) return command
-  if (positionals[0] !== "add" || !["project", "program", "routine", "issue"].includes(positionals[1])) {
+  const nouns = {
+    add: ["project", "program", "routine", "issue"],
+    list: ["issues"],
+  }
+  const noun = nouns[positionals[0]]
+  if (!noun || !noun.includes(positionals[1])) {
     command.action = null
     return command
   }
+  command.verb = positionals[0]
   command.action = positionals[1]
   const extra = positionals.slice(2)
+  if (command.verb === "list") {
+    if (extra.length > 0) throw new Error("Pass the project with --project.")
+    return command
+  }
   if (extra.length > 1) throw new Error("Pass one name after the command.")
   if (extra.length === 1) {
     if (command.name && command.name !== extra[0]) {

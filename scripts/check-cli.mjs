@@ -20,7 +20,7 @@ function run(args) {
   )
 }
 
-test("the cli adds a project, its program and routine, and an issue", () => {
+test("the cli adds records and lists the issues on a project", () => {
   const dir = mkdtempSync(join(tmpdir(), "issuehub-cli-"))
   const file = join(dir, "issuehub.sqlite")
   try {
@@ -97,6 +97,32 @@ test("the cli adds a project, its program and routine, and an issue", () => {
     ])
     assert.equal(issue.status, 0, issue.stderr)
     assert.match(issue.stdout, /Added issue "Conveyor will not restart"/)
+
+    const listed = run([
+      "--database",
+      file,
+      "list",
+      "issues",
+      "--project",
+      "Line 3 Packer",
+    ])
+    assert.equal(listed.status, 0, listed.stderr)
+    assert.match(listed.stdout, /1 issue on "Line 3 Packer"/)
+    assert.match(listed.stdout, /Conveyor will not restart/)
+    assert.match(
+      listed.stdout,
+      /open · Bug · High · MainProgram · AutoCycle · rung 14 · due 12\/09\/2026/
+    )
+
+    const emptyProject = run(["--database", file, "add", "project", "Empty line"])
+    assert.equal(emptyProject.status, 0, emptyProject.stderr)
+    const empty = run(["--database", file, "list", "issues", "--project", "Empty line"])
+    assert.equal(empty.status, 0, empty.stderr)
+    assert.match(empty.stdout, /No issues on "Empty line"/)
+
+    const noProject = run(["--database", file, "list", "issues"])
+    assert.equal(noProject.status, 1)
+    assert.match(noProject.stderr, /--project/)
 
     const unknown = run([
       "--database",

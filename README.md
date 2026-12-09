@@ -50,7 +50,7 @@ That opens the IssueHub window. Use Database settings to point it at a database 
 
 ## Add records from the command line
 
-The `issuehub` command writes to the same database file the app opens. It needs Node.js 22 or newer. Repeat `--database` with the shared file, or set `ISSUEHUB_DATABASE` to that path.
+The `issuehub` command reads and writes the same database file the app opens. It needs Node.js 22 or newer. Repeat `--database` with the shared file, or set `ISSUEHUB_DATABASE` to that path.
 
 ```bash
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add project "Line 3 Packer"
@@ -58,6 +58,7 @@ npm run issuehub -- --database /mnt/plc/issuehub.sqlite add program --project "L
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" AutoCycle
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add issue --project "Line 3 Packer" \
   --name "Conveyor will not restart" --program MainProgram --routine AutoCycle --rung 14
+npm run issuehub -- --database /mnt/plc/issuehub.sqlite list issues --project "Line 3 Packer"
 ```
 
 A project is matched by its name. A program or routine used on an issue has to be added to that project first. The issue type defaults to Bug, and the priority defaults to Medium. `--due` takes `MM/DD/YYYY`. Run `npm run issuehub -- --help` for the full list.

@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { unwrap } from "@/lib/api"
+import { formatDueDate, priorityLabel } from "@/lib/dates"
 import { formatDate, messageOf } from "@/lib/format"
 import {
   sortDirectionLabel,
@@ -242,6 +243,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
         issue.programName ?? "",
         issue.routineName ?? "",
         issue.typeName ?? "",
+        priorityLabel(issue.priority),
+        formatDueDate(issue.dueDate),
       ]
         .join("\n")
         .toLowerCase()
@@ -763,7 +766,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                       key={issue.id}
                       className="flex items-start gap-3 border-b px-5 py-3"
                     >
-                      <div className="w-28 shrink-0 pt-0.5">
+                      <div className="flex w-28 shrink-0 flex-col items-start gap-1 pt-0.5">
                         <Badge
                           variant="outline"
                           className={cn(
@@ -772,6 +775,15 @@ function Tracker({ api }: { api: IssueHubApi }) {
                           )}
                         >
                           {issue.typeName ?? "Type"}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "max-w-full",
+                            priorityBadgeClass(issue.priority)
+                          )}
+                        >
+                          {priorityLabel(issue.priority)}
                         </Badge>
                       </div>
                       <button
@@ -812,6 +824,11 @@ function Tracker({ api }: { api: IssueHubApi }) {
                         <span className="text-xs text-muted-foreground">
                           {formatDate(issue.updatedAt)}
                         </span>
+                        {issue.dueDate ? (
+                          <span className="text-xs">
+                            Due {formatDueDate(issue.dueDate)}
+                          </span>
+                        ) : null}
                         <span className="text-xs leading-snug">
                           {issue.claimedBy
                             ? `Claimed by ${accountName(issue.claimedBy)}`
@@ -1028,6 +1045,19 @@ function FilterSelect({
       </SelectContent>
     </Select>
   )
+}
+
+function priorityBadgeClass(priority: string) {
+  if (priority === "low") {
+    return "border-transparent bg-green-100 text-green-950"
+  }
+  if (priority === "medium") {
+    return "border-transparent bg-yellow-100 text-yellow-950"
+  }
+  if (priority === "high") {
+    return "border-transparent bg-orange-100 text-orange-950"
+  }
+  return "border-transparent bg-red-100 text-red-950"
 }
 
 function accountName(value: string) {

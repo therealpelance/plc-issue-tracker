@@ -29,6 +29,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { DueDateField } from "@/components/due-date-field"
+import {
+  PRIORITIES,
+  formatDueDate,
+  parseDueDate,
+  type Priority,
+} from "@/lib/dates"
 import { messageOf } from "@/lib/format"
 import type { Issue, IssueInput, IssueStatus, NamedOption } from "@/lib/types"
 
@@ -40,6 +47,8 @@ export type IssueDraft = {
   rung: string
   typeId: string
   status: IssueStatus
+  priority: Priority
+  dueDate: string
 }
 
 export function draftFromIssue(issue: Issue): IssueDraft {
@@ -51,6 +60,8 @@ export function draftFromIssue(issue: Issue): IssueDraft {
     rung: issue.rung,
     typeId: issue.typeId,
     status: issue.status,
+    priority: issue.priority,
+    dueDate: formatDueDate(issue.dueDate),
   }
 }
 
@@ -64,6 +75,8 @@ export function emptyDraft(types: NamedOption[]): IssueDraft {
     typeId:
       types.find((type) => type.id === "type-bug")?.id ?? types[0]?.id ?? "",
     status: "open",
+    priority: "medium",
+    dueDate: "",
   }
 }
 
@@ -101,6 +114,8 @@ export function IssueDialog({
   const [rung, setRung] = useState(draft.rung)
   const [typeId, setTypeId] = useState(draft.typeId)
   const [status, setStatus] = useState<IssueStatus>(draft.status)
+  const [priority, setPriority] = useState<Priority>(draft.priority)
+  const [dueDate, setDueDate] = useState(draft.dueDate)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -125,6 +140,13 @@ export function IssueDialog({
       setError("Choose a type.")
       return
     }
+    let due: string | null
+    try {
+      due = parseDueDate(dueDate)
+    } catch (caught) {
+      setError(messageOf(caught))
+      return
+    }
     setPending(true)
     setError(null)
     try {
@@ -136,6 +158,8 @@ export function IssueDialog({
         rung: rung.trim(),
         typeId: typeValue,
         status,
+        priority,
+        dueDate: due,
       })
       onOpenChange(false)
     } catch (caught) {
@@ -257,6 +281,25 @@ export function IssueDialog({
                 Add a type
               </button>
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="issue-priority">Priority</Label>
+              <Select
+                value={priority}
+                onValueChange={(value) => setPriority(value as Priority)}
+              >
+                <SelectTrigger id="issue-priority" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {PRIORITIES.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DueDateField value={dueDate} onChange={setDueDate} />
             <div className="grid gap-2">
               <Label htmlFor="issue-status">Status</Label>
               <Select

@@ -44,6 +44,44 @@ test("projects keep their own programs and routines, types are global", () => {
     assert.equal(issue.routineName, "AutoCycle")
     assert.equal(issue.rung, "14")
     assert.equal(issue.typeName, "Bug")
+    assert.equal(issue.priority, "medium")
+    assert.equal(issue.dueDate, null)
+    assert.throws(
+      () =>
+        db.updateIssue(
+          issue.id,
+          {
+            name: issue.name,
+            description: issue.description,
+            programId: issue.programId,
+            routineId: issue.routineId,
+            rung: issue.rung,
+            typeId: issue.typeId,
+            status: issue.status,
+            priority: "critical",
+            dueDate: "02/31/2026",
+          },
+          "ada"
+        ),
+      /not a real date/
+    )
+    const scheduled = db.updateIssue(
+      issue.id,
+      {
+        name: issue.name,
+        description: issue.description,
+        programId: issue.programId,
+        routineId: issue.routineId,
+        rung: issue.rung,
+        typeId: issue.typeId,
+        status: issue.status,
+        priority: "critical",
+        dueDate: "12/09/2026",
+      },
+      "ada"
+    )
+    assert.equal(scheduled.priority, "critical")
+    assert.equal(scheduled.dueDate, "2026-12-09")
 
     assert.throws(() => db.deleteProgram(program.id), /still uses this program/)
     assert.throws(() => db.deleteType(bug.id), /stay available/)

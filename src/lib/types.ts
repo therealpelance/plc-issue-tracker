@@ -15,6 +15,8 @@ export type NamedOption = {
 
 export type IssueStatus = "open" | "resolved"
 
+export type Priority = "low" | "medium" | "high" | "critical"
+
 export type Issue = {
   id: string
   projectId: string
@@ -28,6 +30,8 @@ export type Issue = {
   typeId: string
   typeName: string | null
   status: IssueStatus
+  priority: Priority
+  dueDate: string | null
   claimedBy: string | null
   resolvedBy: string | null
   createdAt: string
@@ -43,6 +47,8 @@ export type IssueInput = {
   rung: string
   typeId: string
   status: IssueStatus
+  priority: Priority
+  dueDate: string | null
 }
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }

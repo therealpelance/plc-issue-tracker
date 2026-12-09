@@ -35,7 +35,7 @@ Use the same file on every computer. The first person to open a new path creates
 
 Map or mount the shared folder on each computer before opening IssueHub. The share needs normal file locking, which a Windows file share provides. The list refreshes while IssueHub is open, so changes from other people show up.
 
-IssueHub shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it.
+IssueHub shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it. Each issue has a priority of Low, Medium, High, or Critical, and an optional due date.
 
 ## Run it while developing
 

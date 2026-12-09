@@ -141,6 +141,8 @@ function migrate(db) {
   `)
   ensureColumn(db, "issues", "claimed_by", "TEXT")
   ensureColumn(db, "issues", "resolved_by", "TEXT")
+  ensureColumn(db, "issues", "priority", "TEXT NOT NULL DEFAULT 'medium'")
+  ensureColumn(db, "issues", "due_date", "TEXT")
 }
 
 function ensureColumn(db, table, column, definition) {
@@ -245,6 +247,50 @@ function cleanStatus(value) {
   if (value === undefined || value === null || value === "") return "open"
   if (value === "open" || value === "resolved") return value
   throw new AppError("Status must be open or resolved.")
+}
+
+function cleanPriority(value) {
+  if (value === undefined || value === null || value === "") return "medium"
+  const name = String(value).trim().toLowerCase()
+  if (!["low", "medium", "high", "critical"].includes(name)) {
+    throw new AppError("Priority must be Low, Medium, High, or Critical.")
+  }
+  return name
+}
+
+function cleanDueDate(value) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return null
+  }
+  const text = String(value).trim()
+  const us = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text)
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  let year
+  let month
+  let day
+  if (us) {
+    month = Number(us[1])
+    day = Number(us[2])
+    year = Number(us[3])
+  } else if (iso) {
+    year = Number(iso[1])
+    month = Number(iso[2])
+    day = Number(iso[3])
+  } else {
+    throw new AppError("Enter the due date as MM/DD/YYYY.")
+  }
+  if (year < 1900 || year > 9999) {
+    throw new AppError("Enter the due date as MM/DD/YYYY.")
+  }
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new AppError("That due date is not a real date.")
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
 function mapUnique(error, message) {
@@ -526,6 +572,8 @@ const ISSUE_SELECT = `
     i.status,
     i.claimed_by,
     i.resolved_by,
+    i.priority,
+    i.due_date,
     i.created_at,
     i.updated_at,
     p.name AS program_name,
@@ -553,6 +601,8 @@ function mapIssue(row) {
     status: row.status,
     claimedBy: row.claimed_by ?? null,
     resolvedBy: row.resolved_by ?? null,
+    priority: row.priority ?? "medium",
+    dueDate: row.due_date ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -597,13 +647,26 @@ function readIssueInput(input, existingProjectId) {
   const routineId = optionalId(input.routineId)
   const typeId = requireId(input.typeId, "Type")
   const status = cleanStatus(input.status)
+  const priority = cleanPriority(input.priority)
+  const dueDate = cleanDueDate(input.dueDate)
   if (programId) assertBelongs("programs", programId, projectId, "program")
   if (routineId) assertBelongs("routines", routineId, projectId, "routine")
   const type = requireDb()
     .prepare("SELECT id FROM issue_types WHERE id = ?")
     .get(typeId)
   if (!type) throw new AppError("That type was not found.")
-  return { projectId, name, description, programId, routineId, rung, typeId, status }
+  return {
+    projectId,
+    name,
+    description,
+    programId,
+    routineId,
+    rung,
+    typeId,
+    status,
+    priority,
+    dueDate,
+  }
 }
 
 function createIssue(input, actor) {
@@ -622,8 +685,8 @@ function createIssue(input, actor) {
     .prepare(
       `INSERT INTO issues (
          id, project_id, name, description, program_id, routine_id, rung, type_id, status,
-         claimed_by, resolved_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+         priority, due_date, claimed_by, resolved_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
     )
     .run(
       id,
@@ -635,6 +698,8 @@ function createIssue(input, actor) {
       fields.rung,
       fields.typeId,
       fields.status,
+      fields.priority,
+      fields.dueDate,
       resolvedBy,
       now,
       now
@@ -659,7 +724,7 @@ function updateIssue(id, input, actor) {
   requireDb()
     .prepare(
       `UPDATE issues
-       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, resolved_by = ?, updated_at = ?
+       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, priority = ?, due_date = ?, resolved_by = ?, updated_at = ?
        WHERE id = ?`
     )
     .run(
@@ -670,6 +735,8 @@ function updateIssue(id, input, actor) {
       fields.rung,
       fields.typeId,
       fields.status,
+      fields.priority,
+      fields.dueDate,
       resolvedBy,
       now,
       id

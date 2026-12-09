@@ -35,7 +35,12 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { unwrap } from "@/lib/api"
-import { formatDueDate, priorityLabel } from "@/lib/dates"
+import {
+  dueAttention,
+  formatDueDate,
+  priorityLabel,
+  type DueAttention,
+} from "@/lib/dates"
 import { formatDate, messageOf } from "@/lib/format"
 import {
   sortDirectionLabel,
@@ -826,13 +831,19 @@ function Tracker({ api }: { api: IssueHubApi }) {
                           </p>
                         ) : null}
                       </button>
-                      <div className="flex w-40 shrink-0 flex-col items-end gap-1 text-right">
+                      <div className="flex w-56 shrink-0 flex-col items-end gap-1 text-right">
                         <span className="text-xs text-muted-foreground">
                           {formatDate(issue.updatedAt)}
                         </span>
                         {issue.dueDate ? (
-                          <span className="text-xs">
-                            Due {formatDueDate(issue.dueDate)}
+                          <span className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                            <span>Due {formatDueDate(issue.dueDate)}</span>
+                            <DueAttentionBadge
+                              attention={dueAttention(
+                                issue.dueDate,
+                                issue.status
+                              )}
+                            />
                           </span>
                         ) : null}
                         <span className="text-xs leading-snug">
@@ -1110,6 +1121,24 @@ function FilterSelect({
       </SelectContent>
     </Select>
   )
+}
+
+function DueAttentionBadge({ attention }: { attention: DueAttention | null }) {
+  if (attention === "today") {
+    return (
+      <Badge className="border-transparent bg-yellow-100 text-yellow-950">
+        Due Today
+      </Badge>
+    )
+  }
+  if (attention === "overdue") {
+    return (
+      <Badge className="border-transparent bg-red-100 text-red-950">
+        Overdue
+      </Badge>
+    )
+  }
+  return null
 }
 
 function priorityBadgeClass(priority: string) {

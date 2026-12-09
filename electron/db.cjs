@@ -323,6 +323,17 @@ function assertProject(id) {
   if (!row) throw new AppError("That project was not found.")
 }
 
+function calendarDay(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Indianapolis",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now)
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? ""
+  return `${part("year")}-${part("month")}-${part("day")}`
+}
+
 function mapProject(row) {
   return {
     id: row.id,
@@ -331,11 +342,14 @@ function mapProject(row) {
     updatedAt: row.updated_at,
     issueCount: Number(row.issue_count),
     openIssueCount: Number(row.open_issue_count),
+    overdueCount: Number(row.overdue_count ?? 0),
+    dueTodayCount: Number(row.due_today_count ?? 0),
     folderId: row.folder_id ?? null,
   }
 }
 
 function listProjects() {
+  const today = calendarDay()
   const rows = requireDb()
     .prepare(
       `SELECT
@@ -345,11 +359,13 @@ function listProjects() {
          p.updated_at,
          p.folder_id,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count,
-         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issue_count
+         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issue_count,
+         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open' AND i.due_date IS NOT NULL AND i.due_date < ?) AS overdue_count,
+         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open' AND i.due_date = ?) AS due_today_count
        FROM projects p
        ORDER BY p.name COLLATE NOCASE`
     )
-    .all()
+    .all(today, today)
   return rows.map(mapProject)
 }
 

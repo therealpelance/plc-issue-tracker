@@ -312,18 +312,46 @@ function ProjectRow({
           <span className="truncate text-sm font-medium">{project.name}</span>
         </span>
         <span
-          className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
-          title={
-            project.openIssueCount === 1
-              ? "1 unresolved issue"
-              : `${project.openIssueCount} unresolved issues`
-          }
+          className={cn(
+            "rounded-full px-1.5 py-0.5 font-mono text-xs tabular-nums",
+            projectCountClass(project)
+          )}
+          title={projectCountTitle(project)}
         >
           {project.openIssueCount}
         </span>
       </div>
     </li>
   )
+}
+
+function projectCountClass(project: Project) {
+  if (project.overdueCount > 0) return "bg-red-100 text-red-950"
+  if (project.dueTodayCount > 0) return "bg-yellow-100 text-yellow-950"
+  return "text-sidebar-foreground/70"
+}
+
+function projectCountTitle(project: Project) {
+  const unresolved =
+    project.openIssueCount === 1
+      ? "1 unresolved issue"
+      : `${project.openIssueCount} unresolved issues`
+  const notes = [unresolved]
+  if (project.overdueCount > 0) {
+    notes.push(
+      project.overdueCount === 1
+        ? "1 overdue"
+        : `${project.overdueCount} overdue`
+    )
+  }
+  if (project.dueTodayCount > 0) {
+    notes.push(
+      project.dueTodayCount === 1
+        ? "1 due today"
+        : `${project.dueTodayCount} due today`
+    )
+  }
+  return notes.join(", ")
 }
 
 function readDrag(event: DragEvent) {

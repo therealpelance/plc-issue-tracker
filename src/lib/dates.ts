@@ -11,6 +11,35 @@ export function priorityLabel(value: string): string {
   return PRIORITIES.find((item) => item.value === value)?.label ?? "Medium"
 }
 
+const DISPLAY_ZONE = "America/Indianapolis"
+
+export type DueAttention = "overdue" | "today"
+
+export function calendarDay(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: DISPLAY_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? ""
+  return `${part("year")}-${part("month")}-${part("day")}`
+}
+
+export function dueAttention(
+  dueDate: string | null | undefined,
+  status: string,
+  now = new Date()
+): DueAttention | null {
+  if (!dueDate || status !== "open") return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return null
+  const today = calendarDay(now)
+  if (dueDate < today) return "overdue"
+  if (dueDate === today) return "today"
+  return null
+}
+
 export function formatDueDate(value: string | null | undefined): string {
   if (!value) return ""
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)

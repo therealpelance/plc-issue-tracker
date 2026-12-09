@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { calendarDay, dueAttention } from "../src/lib/dates.ts"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -198,6 +199,68 @@ test("folders group projects without deleting them", () => {
     db.closeDatabase()
   }
 })
+
+test("open issues due today or earlier color the project counts", () => {
+  db.openDatabase(":memory:")
+  try {
+    const today = indianapolisDay()
+    const project = db.createProject("Line 3")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const base = {
+      projectId: project.id,
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "1",
+      typeId: bug.id,
+      status: "open",
+      priority: "medium",
+    }
+    db.createIssue({ ...base, name: "Late", dueDate: shiftDay(today, -1) })
+    db.createIssue({ ...base, name: "Today", dueDate: today })
+    db.createIssue({ ...base, name: "Later", dueDate: shiftDay(today, 1) })
+    db.createIssue(
+      {
+        ...base,
+        name: "Closed late",
+        dueDate: shiftDay(today, -2),
+        status: "resolved",
+      },
+      "ada"
+    )
+    const listed = db.listProjects().find((item) => item.id === project.id)
+    assert.equal(listed.overdueCount, 1)
+    assert.equal(listed.dueTodayCount, 1)
+    assert.equal(listed.openIssueCount, 3)
+    assert.equal(calendarDay(), today)
+    const noon = new Date(`${today}T17:00:00.000Z`)
+    assert.equal(dueAttention(shiftDay(today, -1), "open", noon), "overdue")
+    assert.equal(dueAttention(today, "open", noon), "today")
+    assert.equal(dueAttention(shiftDay(today, 1), "open", noon), null)
+    assert.equal(dueAttention(shiftDay(today, -1), "resolved", noon), null)
+  } finally {
+    db.closeDatabase()
+  }
+})
+
+function indianapolisDay(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Indianapolis",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now)
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? ""
+  return `${part("year")}-${part("month")}-${part("day")}`
+}
+
+function shiftDay(iso, days) {
+  const [year, month, day] = iso.split("-").map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  const nextMonth = String(date.getUTCMonth() + 1).padStart(2, "0")
+  const nextDay = String(date.getUTCDate()).padStart(2, "0")
+  return `${date.getUTCFullYear()}-${nextMonth}-${nextDay}`
+}
 
 test("a database file keeps issues after it is closed", () => {
   const dir = mkdtempSync(join(tmpdir(), "issuehub-"))

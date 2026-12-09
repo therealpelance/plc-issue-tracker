@@ -5,6 +5,8 @@ export type Project = {
   updatedAt: string
   issueCount: number
   openIssueCount: number
+  overdueCount: number
+  dueTodayCount: number
   folderId: string | null
 }
 

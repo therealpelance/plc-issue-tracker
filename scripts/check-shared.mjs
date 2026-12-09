@@ -31,6 +31,24 @@ test("two clients can use one database file without a server", () => {
       db.listProjects().some((project) => project.name === "From another computer"),
       true
     )
+    const project = db.listProjects()[0]
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const issue = db.createIssue(
+      {
+        projectId: project.id,
+        name: "Shared fault",
+        description: "",
+        programId: null,
+        routineId: null,
+        rung: "1",
+        typeId: bug.id,
+        status: "open",
+      },
+      "ada"
+    )
+    db.claimIssue(issue.id, "ada")
+    const seen = other.prepare("SELECT claimed_by FROM issues WHERE id = ?").get(issue.id)
+    assert.equal(seen.claimed_by, "ada")
     other.close()
     db.closeDatabase()
 

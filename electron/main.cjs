@@ -12,6 +12,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const db = require("./db.cjs")
 const settingsStore = require("./settings.cjs")
+const users = require("./user.cjs")
 
 const DEV_URL = "http://127.0.0.1:47321"
 
@@ -82,6 +83,16 @@ function handle(channel, fn) {
   })
 }
 
+function actor() {
+  try {
+    return users.currentUser()
+  } catch (error) {
+    throw new db.AppError(
+      error instanceof Error ? error.message : "Could not read the logged-in user."
+    )
+  }
+}
+
 function payloadOf(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new db.AppError("That request is not valid.")
@@ -90,6 +101,7 @@ function payloadOf(payload) {
 }
 
 function registerHandlers() {
+  handle("app:user", () => actor())
   handle("settings:get", () => status())
   handle("settings:save", (payload) => {
     const databasePath = settingsStore.normalizeDatabasePath(
@@ -178,15 +190,19 @@ function registerHandlers() {
   handle("types:delete", (payload) => db.deleteType(payloadOf(payload).id))
 
   handle("issues:list", (payload) => db.listIssues(payloadOf(payload).projectId))
-  handle("issues:create", (payload) => db.createIssue(payloadOf(payload)))
+  handle("issues:create", (payload) => db.createIssue(payloadOf(payload), actor()))
   handle("issues:update", (payload) => {
     const body = payloadOf(payload)
-    return db.updateIssue(body.id, body)
+    return db.updateIssue(body.id, body, actor())
   })
   handle("issues:setStatus", (payload) => {
     const body = payloadOf(payload)
-    return db.setIssueStatus(body.id, body.status)
+    return db.setIssueStatus(body.id, body.status, actor())
   })
+  handle("issues:claim", (payload) => db.claimIssue(payloadOf(payload).id, actor()))
+  handle("issues:release", (payload) =>
+    db.releaseIssue(payloadOf(payload).id, actor())
+  )
   handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
 }
 

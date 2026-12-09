@@ -5,6 +5,7 @@ function invoke(channel, payload) {
 }
 
 contextBridge.exposeInMainWorld("rungbook", {
+  currentUser: () => invoke("app:user"),
   getDatabase: () => invoke("settings:get"),
   saveDatabase: (databasePath) => invoke("settings:save", { databasePath }),
   chooseDatabaseFile: () => invoke("settings:chooseFile"),
@@ -37,5 +38,7 @@ contextBridge.exposeInMainWorld("rungbook", {
   createIssue: (input) => invoke("issues:create", input),
   updateIssue: (id, input) => invoke("issues:update", { id, ...input }),
   setIssueStatus: (id, status) => invoke("issues:setStatus", { id, status }),
+  claimIssue: (id) => invoke("issues:claim", { id }),
+  releaseIssue: (id) => invoke("issues:release", { id }),
   deleteIssue: (id) => invoke("issues:delete", { id }),
 })

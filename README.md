@@ -35,6 +35,8 @@ Use the same file on every computer. The first person to open a new path creates
 
 Map or mount the shared folder on each computer before opening Rungbook. The share needs normal file locking, which a Windows file share provides. The list refreshes while Rungbook is open, so changes from other people show up.
 
+Rungbook shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it.
+
 ## Run it while developing
 
 Node.js 22 or newer.

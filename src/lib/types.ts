@@ -28,6 +28,8 @@ export type Issue = {
   typeId: string
   typeName: string | null
   status: IssueStatus
+  claimedBy: string | null
+  resolvedBy: string | null
   createdAt: string
   updatedAt: string
 }
@@ -51,6 +53,7 @@ export type DatabaseSettings = {
 }
 
 export type RungbookApi = {
+  currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
   saveDatabase: (databasePath: string) => Promise<ApiResult<DatabaseSettings>>
   chooseDatabaseFile: () => Promise<ApiResult<string | null>>
@@ -83,6 +86,8 @@ export type RungbookApi = {
   createIssue: (input: IssueInput) => Promise<ApiResult<Issue>>
   updateIssue: (id: string, input: IssueInput) => Promise<ApiResult<Issue>>
   setIssueStatus: (id: string, status: IssueStatus) => Promise<ApiResult<Issue>>
+  claimIssue: (id: string) => Promise<ApiResult<Issue>>
+  releaseIssue: (id: string) => Promise<ApiResult<Issue>>
   deleteIssue: (id: string) => Promise<ApiResult<null>>
 }
 

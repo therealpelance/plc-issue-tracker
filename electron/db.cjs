@@ -138,6 +138,31 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS programs_project_idx ON programs (project_id);
     CREATE INDEX IF NOT EXISTS routines_project_idx ON routines (project_id);
   `)
+  ensureColumn(db, "issues", "claimed_by", "TEXT")
+  ensureColumn(db, "issues", "resolved_by", "TEXT")
+}
+
+function ensureColumn(db, table, column, definition) {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all()
+  if (rows.some((row) => row.name === column)) return
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+}
+
+function cleanActor(value) {
+  if (typeof value !== "string") {
+    throw new AppError("Could not read the logged-in user.")
+  }
+  const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
+  if (!name || name.length > 120) {
+    throw new AppError("Could not read the logged-in user.")
+  }
+  return name
+}
+
+function resolvedByFor(previousStatus, nextStatus, previousResolvedBy, actor) {
+  if (nextStatus !== "resolved") return null
+  if (previousStatus === "resolved") return previousResolvedBy ?? null
+  return cleanActor(actor)
 }
 
 function seedTypes() {
@@ -496,6 +521,8 @@ const ISSUE_SELECT = `
     i.rung,
     i.type_id,
     i.status,
+    i.claimed_by,
+    i.resolved_by,
     i.created_at,
     i.updated_at,
     p.name AS program_name,
@@ -521,6 +548,8 @@ function mapIssue(row) {
     typeId: row.type_id,
     typeName: row.type_name,
     status: row.status,
+    claimedBy: row.claimed_by ?? null,
+    resolvedBy: row.resolved_by ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -574,8 +603,9 @@ function readIssueInput(input, existingProjectId) {
   return { projectId, name, description, programId, routineId, rung, typeId, status }
 }
 
-function createIssue(input) {
+function createIssue(input, actor) {
   const fields = readIssueInput(input, null)
+  const resolvedBy = resolvedByFor(null, fields.status, null, actor)
   const existing = countOf(
     "SELECT COUNT(*) AS n FROM issues WHERE project_id = ?",
     fields.projectId
@@ -588,8 +618,9 @@ function createIssue(input) {
   requireDb()
     .prepare(
       `INSERT INTO issues (
-         id, project_id, name, description, program_id, routine_id, rung, type_id, status, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         id, project_id, name, description, program_id, routine_id, rung, type_id, status,
+         claimed_by, resolved_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
     )
     .run(
       id,
@@ -601,24 +632,31 @@ function createIssue(input) {
       fields.rung,
       fields.typeId,
       fields.status,
+      resolvedBy,
       now,
       now
     )
   return getIssue(id)
 }
 
-function updateIssue(id, input) {
+function updateIssue(id, input, actor) {
   id = requireId(id, "Issue")
   const current = requireDb()
-    .prepare("SELECT project_id FROM issues WHERE id = ?")
+    .prepare("SELECT project_id, status, resolved_by FROM issues WHERE id = ?")
     .get(id)
   if (!current) throw new AppError("That issue was not found.")
   const fields = readIssueInput(input, current.project_id)
+  const resolvedBy = resolvedByFor(
+    current.status,
+    fields.status,
+    current.resolved_by,
+    actor
+  )
   const now = new Date().toISOString()
   requireDb()
     .prepare(
       `UPDATE issues
-       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, updated_at = ?
+       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, resolved_by = ?, updated_at = ?
        WHERE id = ?`
     )
     .run(
@@ -629,23 +667,59 @@ function updateIssue(id, input) {
       fields.rung,
       fields.typeId,
       fields.status,
+      resolvedBy,
       now,
       id
     )
   return getIssue(id)
 }
 
-function setIssueStatus(id, status) {
+function setIssueStatus(id, status, actor) {
   id = requireId(id, "Issue")
   status = cleanStatus(status)
   if (status !== "open" && status !== "resolved") {
     throw new AppError("Status must be open or resolved.")
   }
+  const current = requireDb()
+    .prepare("SELECT status, resolved_by FROM issues WHERE id = ?")
+    .get(id)
+  if (!current) throw new AppError("That issue was not found.")
+  const resolvedBy = resolvedByFor(current.status, status, current.resolved_by, actor)
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare(
+      "UPDATE issues SET status = ?, resolved_by = ?, updated_at = ? WHERE id = ?"
+    )
+    .run(status, resolvedBy, now, id)
+  return getIssue(id)
+}
+
+function claimIssue(id, actor) {
+  id = requireId(id, "Issue")
+  const name = cleanActor(actor)
   const now = new Date().toISOString()
   const result = requireDb()
-    .prepare("UPDATE issues SET status = ?, updated_at = ? WHERE id = ?")
-    .run(status, now, id)
+    .prepare("UPDATE issues SET claimed_by = ?, updated_at = ? WHERE id = ?")
+    .run(name, now, id)
   if (result.changes !== 1) throw new AppError("That issue was not found.")
+  return getIssue(id)
+}
+
+function releaseIssue(id, actor) {
+  id = requireId(id, "Issue")
+  const name = cleanActor(actor)
+  const current = requireDb()
+    .prepare("SELECT claimed_by FROM issues WHERE id = ?")
+    .get(id)
+  if (!current) throw new AppError("That issue was not found.")
+  if (!current.claimed_by) throw new AppError("That issue is unclaimed.")
+  if (current.claimed_by !== name) {
+    throw new AppError("Only the person who claimed this issue can release it.")
+  }
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare("UPDATE issues SET claimed_by = NULL, updated_at = ? WHERE id = ?")
+    .run(now, id)
   return getIssue(id)
 }
 
@@ -681,5 +755,7 @@ module.exports = {
   createIssue,
   updateIssue,
   setIssueStatus,
+  claimIssue,
+  releaseIssue,
   deleteIssue,
 }

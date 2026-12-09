@@ -105,6 +105,8 @@ function Tracker({ api }: { api: RungbookApi }) {
   const [draft, setDraft] = useState<IssueDraft | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null)
+  const [pendingClaimId, setPendingClaimId] = useState<string | null>(null)
+  const [currentUser, setCurrentUser] = useState<string | null>(null)
   const [connection, setConnection] = useState<DatabaseSettings | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const loadedOnce = useRef(false)
@@ -126,6 +128,20 @@ function Tracker({ api }: { api: RungbookApi }) {
   }, [api])
 
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
+
+  useEffect(() => {
+    let cancelled = false
+    void unwrap(api.currentUser())
+      .then((name) => {
+        if (!cancelled) setCurrentUser(name)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setBanner(messageOf(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api])
 
   useEffect(() => {
     if (!connection?.databasePath || connection.error) return
@@ -290,6 +306,23 @@ function Tracker({ api }: { api: RungbookApi }) {
     refresh()
   }
 
+  async function toggleClaim(issue: Issue) {
+    setPendingClaimId(issue.id)
+    setBanner(null)
+    try {
+      if (issue.claimedBy && issue.claimedBy === currentUser) {
+        await unwrap(api.releaseIssue(issue.id))
+      } else {
+        await unwrap(api.claimIssue(issue.id))
+      }
+      refresh()
+    } catch (error) {
+      setBanner(messageOf(error))
+    } finally {
+      setPendingClaimId(null)
+    }
+  }
+
   async function toggleStatus(issue: Issue) {
     setPendingStatusId(issue.id)
     setBanner(null)
@@ -364,7 +397,7 @@ function Tracker({ api }: { api: RungbookApi }) {
 
   if (!connection) {
     return (
-      <ScreenMessage title="Opening Rungbook">
+      <ScreenMessage title="Opening Rungbook" user={currentUser}>
         Checking which database this computer uses.
       </ScreenMessage>
     )
@@ -373,7 +406,7 @@ function Tracker({ api }: { api: RungbookApi }) {
   if (!connection.databasePath) {
     return (
       <>
-        <ScreenMessage title="Choose a database">
+        <ScreenMessage title="Choose a database" user={currentUser}>
           Put the database file in a shared folder on the company server, then
           enter that path here. Every installed copy opens that same file, and
           it stays available when no other computer is running Rungbook.
@@ -389,7 +422,7 @@ function Tracker({ api }: { api: RungbookApi }) {
   if (booting && projects.length === 0 && !bootError) {
     return (
       <>
-        <ScreenMessage title="Opening your projects">
+        <ScreenMessage title="Opening your projects" user={currentUser}>
           Rungbook is opening the shared database.
         </ScreenMessage>
         {settingsDialog}
@@ -400,7 +433,7 @@ function Tracker({ api }: { api: RungbookApi }) {
   if (bootError && projects.length === 0) {
     return (
       <>
-        <ScreenMessage title="Could not open the database">
+        <ScreenMessage title="Could not open the database" user={currentUser}>
           {bootError}
           <div className="mt-4 flex gap-2">
             <Button
@@ -433,6 +466,9 @@ function Tracker({ api }: { api: RungbookApi }) {
             <div className="text-sm font-semibold tracking-tight">Rungbook</div>
             <div className="text-xs text-sidebar-foreground/70">
               PLC logic issues
+            </div>
+            <div className="text-xs text-sidebar-foreground/80">
+              {currentUser ? `Logged in as ${currentUser}` : "Reading login…"}
             </div>
           </div>
         </div>
@@ -770,10 +806,28 @@ function Tracker({ api }: { api: RungbookApi }) {
                           </p>
                         ) : null}
                       </button>
-                      <div className="flex w-28 shrink-0 flex-col items-end gap-1">
+                      <div className="flex w-40 shrink-0 flex-col items-end gap-1 text-right">
                         <span className="text-xs text-muted-foreground">
                           {formatDate(issue.updatedAt)}
                         </span>
+                        <span className="text-xs leading-snug">
+                          {issue.claimedBy
+                            ? `Claimed by ${issue.claimedBy}`
+                            : "Unclaimed"}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={
+                            pendingClaimId === issue.id || currentUser === null
+                          }
+                          onClick={() => void toggleClaim(issue)}
+                        >
+                          {issue.claimedBy && issue.claimedBy === currentUser
+                            ? "Release"
+                            : "Claim"}
+                        </Button>
                         <Button
                           type="button"
                           size="sm"
@@ -783,6 +837,11 @@ function Tracker({ api }: { api: RungbookApi }) {
                         >
                           {issue.status === "open" ? "Resolve" : "Reopen"}
                         </Button>
+                        {issue.status === "resolved" && issue.resolvedBy ? (
+                          <span className="text-xs leading-snug text-muted-foreground">
+                            Resolved by {issue.resolvedBy}
+                          </span>
+                        ) : null}
                       </div>
                     </li>
                   ))}
@@ -983,9 +1042,11 @@ function typeBadgeClass(typeId: string) {
 
 function ScreenMessage({
   title,
+  user,
   children,
 }: {
   title: string
+  user?: string | null
   children: ReactNode
 }) {
   return (
@@ -995,6 +1056,9 @@ function ScreenMessage({
         <div className="mt-2 text-sm leading-relaxed text-muted-foreground">
           {children}
         </div>
+        {user ? (
+          <p className="mt-4 text-sm text-foreground">Logged in as {user}</p>
+        ) : null}
       </div>
     </main>
   )

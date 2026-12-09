@@ -357,9 +357,9 @@ function Tracker({ api }: { api: RungbookApi }) {
                       </span>
                       <span
                         className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
-                        title={`${item.openIssueCount} open`}
+                        title={`${item.issueCount} ${item.issueCount === 1 ? "issue" : "issues"}, ${item.openIssueCount} open`}
                       >
-                        {item.openIssueCount}
+                        {item.issueCount}
                       </span>
                     </button>
                   </li>

@@ -59,7 +59,7 @@ function run(command) {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(command.database)) {
     throw new Error("Pass the database file path, not a web address.")
   }
-  db.openDatabase(path.resolve(command.database))
+  db.openDatabase(path.resolve(command.database), { readOnly: command.verb === "list" })
   if (command.verb === "list") listIssues(command)
   else if (command.action === "project") addProject(command)
   else if (command.action === "program") addProgram(command)

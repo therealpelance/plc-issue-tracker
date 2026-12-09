@@ -41,12 +41,18 @@ function journalMode(db) {
   return typeof value === "string" ? value : ""
 }
 
-function openDatabase(file) {
-  const next = new DatabaseSync(file)
+function openDatabase(file, { readOnly = false } = {}) {
+  if (readOnly) {
+    const [major, minor] = process.versions.node.split(".").map(Number)
+    if (major < 22 || (major === 22 && minor < 12)) {
+      throw new AppError("Read-only IssueHub access requires Node.js 22.12 or newer.")
+    }
+  }
+  const next = new DatabaseSync(file, { readOnly })
   try {
     next.exec("PRAGMA foreign_keys = ON")
     next.exec("PRAGMA busy_timeout = 10000")
-    if (file !== ":memory:") {
+    if (!readOnly && file !== ":memory:") {
       // Rollback journal mode can live on a shared network folder. WAL mode
       // cannot: it depends on local shared memory.
       const mode = journalMode(next)
@@ -56,9 +62,10 @@ function openDatabase(file) {
         )
       }
       next.exec("PRAGMA synchronous = FULL")
-      next.exec("PRAGMA temp_store = MEMORY")
     }
-    migrate(next)
+    if (file !== ":memory:") next.exec("PRAGMA temp_store = MEMORY")
+    // Listing must not create or upgrade the schema, change journal mode, or seed records.
+    if (!readOnly) migrate(next)
   } catch (error) {
     try {
       next.close()
@@ -76,7 +83,7 @@ function openDatabase(file) {
   }
   database = next
   dataFilePath = file
-  seedTypes()
+  if (!readOnly) seedTypes()
   return next
 }
 

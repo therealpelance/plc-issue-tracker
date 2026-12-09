@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -151,6 +151,45 @@ test("the cli adds records and lists the issues on a project", () => {
     assert.equal(issues[0].dueDate, "2026-12-09")
     assert.equal(issues[0].status, "open")
     db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("list issues neither creates nor migrates or seeds the database", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-cli-readonly-"))
+  const file = join(dir, "issuehub.sqlite")
+  const list = (name) => run(["--database", file, "list", "issues", "--project", name])
+  try {
+    const missing = list("Test Line")
+    assert.equal(missing.status, 1, missing.stderr)
+    assert.deepEqual(readdirSync(dir), [])
+
+    const fixture = db.openDatabase(file)
+    db.createProject("Test Line")
+    // These changes leave the fixture readable but expose any accidental migrate or seed call.
+    fixture.exec("DROP INDEX issues_project_idx; DELETE FROM issue_types")
+    db.closeDatabase()
+    const before = readFileSync(file)
+
+    const empty = list("test line")
+    assert.equal(empty.status, 0, empty.stderr)
+    assert.equal(empty.stdout.trim(), 'No issues on "Test Line".')
+    const unknown = list("Unknown Line")
+    assert.equal(unknown.status, 1, unknown.stderr)
+    assert.match(unknown.stderr, /No project named "Unknown Line"/)
+    assert.deepEqual(readFileSync(file), before)
+    assert.deepEqual(readdirSync(dir), ["issuehub.sqlite"])
+
+    // A schema that requires an upgrade must fail closed rather than upgrade itself.
+    db.openDatabase(file).exec("ALTER TABLE projects DROP COLUMN folder_id")
+    db.closeDatabase()
+    const legacy = readFileSync(file)
+    const incompatible = list("Test Line")
+    assert.equal(incompatible.status, 1, incompatible.stderr)
+    assert.match(incompatible.stderr, /folder_id/)
+    assert.deepEqual(readFileSync(file), legacy)
   } finally {
     db.closeDatabase()
     rmSync(dir, { recursive: true, force: true })

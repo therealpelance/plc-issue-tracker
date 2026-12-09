@@ -748,7 +748,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
                   options={routines}
                 />
               ) : null}
-              <div className="flex items-center gap-1">
+              <div className="ml-4 flex items-center gap-2">
+                <span className="text-sm text-muted-foreground">Sort by:</span>
                 <Select
                   value={sortKey}
                   onValueChange={(value) => {
@@ -757,7 +758,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                     setSortAscending(next !== "recent")
                   }}
                 >
-                  <SelectTrigger className="w-36" aria-label="Sort issues">
+                  <SelectTrigger className="w-36" aria-label="Sort by">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent position="popper">

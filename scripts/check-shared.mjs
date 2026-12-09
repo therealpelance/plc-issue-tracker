@@ -11,8 +11,8 @@ const require = createRequire(import.meta.url)
 const db = require("../electron/db.cjs")
 
 test("two clients can use one database file without a server", () => {
-  const dir = mkdtempSync(join(tmpdir(), "rungbook-share-"))
-  const file = join(dir, "rungbook.sqlite")
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-share-"))
+  const file = join(dir, "issuehub.sqlite")
   try {
     db.openDatabase(file)
     const other = new DatabaseSync(file)

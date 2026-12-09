@@ -16,9 +16,18 @@ const users = require("./user.cjs")
 
 const DEV_URL = "http://127.0.0.1:47321"
 
-app.setName("Rungbook")
-const userDir = path.join(app.getPath("appData"), "Rungbook")
+function adoptLegacySettings(nextDir) {
+  const nextFile = path.join(nextDir, "connection.json")
+  const previousFile = path.join(app.getPath("appData"), "Rungbook", "connection.json")
+  if (fs.existsSync(nextFile) || !fs.existsSync(previousFile)) return
+  fs.mkdirSync(nextDir, { recursive: true })
+  fs.copyFileSync(previousFile, nextFile)
+}
+
+app.setName("IssueHub")
+const userDir = path.join(app.getPath("appData"), "IssueHub")
 app.setPath("userData", userDir)
+adoptLegacySettings(userDir)
 
 const devUrl = process.env.VITE_DEV_SERVER_URL === DEV_URL ? DEV_URL : ""
 let mainWindow = null
@@ -127,10 +136,10 @@ function registerHandlers() {
   })
   handle("settings:chooseFile", async () => {
     const result = await dialog.showSaveDialog(mainWindow ?? undefined, {
-      title: "Rungbook database file",
-      defaultPath: settings.databasePath || "rungbook.sqlite",
+      title: "IssueHub database file",
+      defaultPath: settings.databasePath || "issuehub.sqlite",
       buttonLabel: "Use this file",
-      filters: [{ name: "Rungbook database", extensions: ["sqlite"] }],
+      filters: [{ name: "IssueHub database", extensions: ["sqlite"] }],
     })
     if (result.canceled || !result.filePath) return null
     return result.filePath
@@ -278,7 +287,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Rungbook",
+    title: "IssueHub",
     backgroundColor: "#e7e1d4",
     icon: path.join(__dirname, "../build/icon.png"),
     webPreferences: {

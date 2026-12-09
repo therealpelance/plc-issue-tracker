@@ -47,7 +47,7 @@ import type {
   IssueStatus,
   NamedOption,
   Project,
-  RungbookApi,
+  IssueHubApi,
 } from "@/lib/types"
 
 type StatusFilter = "all" | IssueStatus
@@ -55,7 +55,7 @@ type NameRequest =
   { mode: "create" } | { mode: "rename"; id: string; initial: string }
 
 export default function App() {
-  const api = window.rungbook
+  const api = window.issuehub
   if (!api) return <DesktopOnly />
   return <Tracker api={api} />
 }
@@ -65,7 +65,7 @@ function DesktopOnly() {
     <main className="flex h-svh items-center justify-center bg-background p-8">
       <div className="max-w-md">
         <LadderMark className="mb-4 size-8 text-rung" />
-        <h1 className="text-xl font-medium">Rungbook runs as a desktop app</h1>
+        <h1 className="text-xl font-medium">IssueHub runs as a desktop app</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Start it with <span className="font-mono">npm run dev</span>, or
           install a build from <span className="font-mono">npm run dist</span>.
@@ -76,7 +76,7 @@ function DesktopOnly() {
   )
 }
 
-function Tracker({ api }: { api: RungbookApi }) {
+function Tracker({ api }: { api: IssueHubApi }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [programs, setPrograms] = useState<NamedOption[]>([])
@@ -397,7 +397,7 @@ function Tracker({ api }: { api: RungbookApi }) {
 
   if (!connection) {
     return (
-      <ScreenMessage title="Opening Rungbook" user={currentUser}>
+      <ScreenMessage title="Opening IssueHub" user={currentUser}>
         Checking which database this computer uses.
       </ScreenMessage>
     )
@@ -409,7 +409,7 @@ function Tracker({ api }: { api: RungbookApi }) {
         <ScreenMessage title="Choose a database" user={currentUser}>
           Put the database file in a shared folder on the company server, then
           enter that path here. Every installed copy opens that same file, and
-          it stays available when no other computer is running Rungbook.
+          it stays available when no other computer is running IssueHub.
           <Button className="mt-4" onClick={() => setSettingsOpen(true)}>
             Database settings
           </Button>
@@ -423,7 +423,7 @@ function Tracker({ api }: { api: RungbookApi }) {
     return (
       <>
         <ScreenMessage title="Opening your projects" user={currentUser}>
-          Rungbook is opening the shared database.
+          IssueHub is opening the shared database.
         </ScreenMessage>
         {settingsDialog}
       </>
@@ -463,7 +463,7 @@ function Tracker({ api }: { api: RungbookApi }) {
             <LadderMark className="size-5" />
           </span>
           <div>
-            <div className="text-sm font-semibold tracking-tight">Rungbook</div>
+            <div className="text-sm font-semibold tracking-tight">IssueHub</div>
             <div className="text-xs text-sidebar-foreground/70">
               PLC logic issues
             </div>

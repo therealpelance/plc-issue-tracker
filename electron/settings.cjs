@@ -12,13 +12,13 @@ function normalizeDatabasePath(value) {
   }
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(file)) {
     throw new Error(
-      "Enter the file path, not a web address. For example, \\\\fileserver\\plc\\rungbook.sqlite"
+      "Enter the file path, not a web address. For example, \\\\fileserver\\plc\\issuehub.sqlite"
     )
   }
   const unc = file.startsWith("\\\\") || file.startsWith("//")
   if (!unc && !path.isAbsolute(file)) {
     throw new Error(
-      "Enter the full path to the database file, such as \\\\fileserver\\plc\\rungbook.sqlite"
+      "Enter the full path to the database file, such as \\\\fileserver\\plc\\issuehub.sqlite"
     )
   }
   return file

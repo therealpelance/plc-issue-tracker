@@ -129,8 +129,8 @@ test("projects keep their own programs and routines, types are global", () => {
 })
 
 test("a database file keeps issues after it is closed", () => {
-  const dir = mkdtempSync(join(tmpdir(), "rungbook-"))
-  const file = join(dir, "rungbook.sqlite")
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-"))
+  const file = join(dir, "issuehub.sqlite")
   try {
     db.openDatabase(file)
     const project = db.createProject("Panel")

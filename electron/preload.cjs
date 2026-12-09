@@ -4,7 +4,7 @@ function invoke(channel, payload) {
   return ipcRenderer.invoke(channel, payload)
 }
 
-contextBridge.exposeInMainWorld("rungbook", {
+contextBridge.exposeInMainWorld("issuehub", {
   currentUser: () => invoke("app:user"),
   getDatabase: () => invoke("settings:get"),
   saveDatabase: (databasePath) => invoke("settings:save", { databasePath }),

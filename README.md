@@ -1,6 +1,6 @@
-# Rungbook
+# IssueHub
 
-Rungbook is an issue tracker for PLC logic. The database is one file in a shared folder on the company server. Every computer with Rungbook installed opens that file. Nobody has to leave the app running for the others to use it.
+IssueHub is an issue tracker for PLC logic. The database is one file in a shared folder on the company server. Every computer with IssueHub installed opens that file. Nobody has to leave the app running for the others to use it.
 
 Projects, issues, programs, and routines live in that file. Each project starts with empty program and routine lists. Names you add are available on every issue in that project, and only that project. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
 
@@ -24,18 +24,18 @@ Build on the operating system you are installing for. Share that installer. Peop
 ## Use one shared database
 
 1. On the company server, create a shared folder that everyone can read and write. The folder also has to allow new files next to the database, because SQLite keeps a short-lived journal file there while someone saves.
-2. On each computer, open Rungbook and choose **Database** in the sidebar, or File → Database settings.
+2. On each computer, open IssueHub and choose **Database** in the sidebar, or File → Database settings.
 3. Enter the full path to the database file and select **Save and open**.
 
 Use the same file on every computer. The first person to open a new path creates it.
 
-- Windows: `\\fileserver\plc\rungbook.sqlite`
-- Mac: `/Volumes/plc/rungbook.sqlite`
-- Linux: `/mnt/plc/rungbook.sqlite`
+- Windows: `\\fileserver\plc\issuehub.sqlite`
+- Mac: `/Volumes/plc/issuehub.sqlite`
+- Linux: `/mnt/plc/issuehub.sqlite`
 
-Map or mount the shared folder on each computer before opening Rungbook. The share needs normal file locking, which a Windows file share provides. The list refreshes while Rungbook is open, so changes from other people show up.
+Map or mount the shared folder on each computer before opening IssueHub. The share needs normal file locking, which a Windows file share provides. The list refreshes while IssueHub is open, so changes from other people show up.
 
-Rungbook shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it.
+IssueHub shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it.
 
 ## Run it while developing
 
@@ -46,7 +46,7 @@ npm install
 npm run dev
 ```
 
-That opens the Rungbook window. Use Database settings to point it at a database file.
+That opens the IssueHub window. Use Database settings to point it at a database file.
 
 ## Checks
 

@@ -11,7 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { messageOf } from "@/lib/format"
-import type { DatabaseSettings, RungbookApi } from "@/lib/types"
+import type { DatabaseSettings, IssueHubApi } from "@/lib/types"
 
 export function DatabaseDialog({
   api,
@@ -20,7 +20,7 @@ export function DatabaseDialog({
   onOpenChange,
   onApply,
 }: {
-  api: RungbookApi
+  api: IssueHubApi
   open: boolean
   settings: DatabaseSettings
   onOpenChange: (open: boolean) => void
@@ -64,7 +64,7 @@ export function DatabaseDialog({
           <DialogTitle>Database location</DialogTitle>
           <DialogDescription>
             Put the database file in a shared folder on the company server.
-            Enter that path on every computer. Rungbook opens the file directly,
+            Enter that path on every computer. IssueHub opens the file directly,
             so it stays available when nobody else has the app open.
           </DialogDescription>
         </DialogHeader>
@@ -81,7 +81,7 @@ export function DatabaseDialog({
             <Input
               id="database-path"
               value={databasePath}
-              placeholder={"\\\\fileserver\\plc\\rungbook.sqlite"}
+              placeholder={"\\\\fileserver\\plc\\issuehub.sqlite"}
               disabled={busy}
               onChange={(event) => setDatabasePath(event.target.value)}
             />
@@ -97,8 +97,8 @@ export function DatabaseDialog({
           </div>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          On Windows, use a path like \\fileserver\plc\rungbook.sqlite. On a
-          Mac, use the mounted folder, such as /Volumes/plc/rungbook.sqlite. The
+          On Windows, use a path like \\fileserver\plc\issuehub.sqlite. On a
+          Mac, use the mounted folder, such as /Volumes/plc/issuehub.sqlite. The
           shared folder has to let each person create files next to the
           database.
         </p>

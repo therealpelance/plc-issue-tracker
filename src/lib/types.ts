@@ -52,7 +52,7 @@ export type DatabaseSettings = {
   error: string | null
 }
 
-export type RungbookApi = {
+export type IssueHubApi = {
   currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
   saveDatabase: (databasePath: string) => Promise<ApiResult<DatabaseSettings>>
@@ -93,6 +93,6 @@ export type RungbookApi = {
 
 declare global {
   interface Window {
-    rungbook?: RungbookApi
+    issuehub?: IssueHubApi
   }
 }

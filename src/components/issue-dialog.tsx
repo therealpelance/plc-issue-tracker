@@ -1,0 +1,391 @@
+import { useState } from "react"
+import type { FormEvent } from "react"
+import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
+import { messageOf } from "@/lib/format"
+import type { Issue, IssueInput, IssueStatus, NamedOption } from "@/lib/types"
+
+export type IssueDraft = {
+  name: string
+  description: string
+  programId: string
+  routineId: string
+  rung: string
+  typeId: string
+  status: IssueStatus
+}
+
+export function draftFromIssue(issue: Issue): IssueDraft {
+  return {
+    name: issue.name,
+    description: issue.description,
+    programId: issue.programId ?? "none",
+    routineId: issue.routineId ?? "none",
+    rung: issue.rung,
+    typeId: issue.typeId,
+    status: issue.status,
+  }
+}
+
+export function emptyDraft(types: NamedOption[]): IssueDraft {
+  return {
+    name: "",
+    description: "",
+    programId: "none",
+    routineId: "none",
+    rung: "",
+    typeId:
+      types.find((type) => type.id === "type-bug")?.id ?? types[0]?.id ?? "",
+    status: "open",
+  }
+}
+
+export function IssueDialog({
+  projectName,
+  draft,
+  editing,
+  programs,
+  routines,
+  types,
+  onOpenChange,
+  onManagePrograms,
+  onManageRoutines,
+  onManageTypes,
+  onSubmit,
+  onDelete,
+}: {
+  projectName: string
+  draft: IssueDraft
+  editing: boolean
+  programs: NamedOption[]
+  routines: NamedOption[]
+  types: NamedOption[]
+  onOpenChange: (open: boolean) => void
+  onManagePrograms: () => void
+  onManageRoutines: () => void
+  onManageTypes: () => void
+  onSubmit: (input: Omit<IssueInput, "projectId">) => Promise<void>
+  onDelete: () => Promise<void>
+}) {
+  const [name, setName] = useState(draft.name)
+  const [description, setDescription] = useState(draft.description)
+  const [programId, setProgramId] = useState(draft.programId)
+  const [routineId, setRoutineId] = useState(draft.routineId)
+  const [rung, setRung] = useState(draft.rung)
+  const [typeId, setTypeId] = useState(draft.typeId)
+  const [status, setStatus] = useState<IssueStatus>(draft.status)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  const programValue = programs.some((item) => item.id === programId)
+    ? programId
+    : "none"
+  const routineValue = routines.some((item) => item.id === routineId)
+    ? routineId
+    : "none"
+  const typeValue = types.some((item) => item.id === typeId)
+    ? typeId
+    : (types[0]?.id ?? "")
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!name.trim()) {
+      setError("Issue name is required.")
+      return
+    }
+    if (!typeValue) {
+      setError("Choose a type.")
+      return
+    }
+    setPending(true)
+    setError(null)
+    try {
+      await onSubmit({
+        name: name.trim(),
+        description: description.trim(),
+        programId: programValue === "none" ? null : programValue,
+        routineId: routineValue === "none" ? null : routineValue,
+        rung: rung.trim(),
+        typeId: typeValue,
+        status,
+      })
+      onOpenChange(false)
+    } catch (caught) {
+      setError(messageOf(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function remove() {
+    setPending(true)
+    setError(null)
+    try {
+      await onDelete()
+      setConfirming(false)
+      onOpenChange(false)
+    } catch (caught) {
+      setConfirming(false)
+      setError(messageOf(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[min(40rem,calc(100%-2rem))] overflow-y-auto sm:max-w-lg">
+        <form onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>{editing ? "Edit issue" : "New issue"}</DialogTitle>
+            <DialogDescription>
+              Logged on {projectName}. Program and routine choices come from
+              this project. Types are shared by every project.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-2 sm:col-span-2">
+              <Label htmlFor="issue-name">Issue name</Label>
+              <Input
+                id="issue-name"
+                value={name}
+                autoFocus
+                maxLength={140}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </div>
+            <div className="grid gap-2 sm:col-span-2">
+              <Label htmlFor="issue-description">Description</Label>
+              <Textarea
+                id="issue-description"
+                value={description}
+                rows={4}
+                maxLength={10000}
+                placeholder="What the logic does, and what it should do."
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </div>
+            <ChoiceField
+              id="issue-program"
+              label="Program"
+              value={programValue}
+              emptyLabel="None"
+              options={programs}
+              onChange={setProgramId}
+              hint={
+                programs.length === 0
+                  ? "No programs on this project yet."
+                  : undefined
+              }
+              actionLabel="Add programs"
+              onAction={onManagePrograms}
+            />
+            <ChoiceField
+              id="issue-routine"
+              label="Routine"
+              value={routineValue}
+              emptyLabel="None"
+              options={routines}
+              onChange={setRoutineId}
+              hint={
+                routines.length === 0
+                  ? "No routines on this project yet."
+                  : undefined
+              }
+              actionLabel="Add routines"
+              onAction={onManageRoutines}
+            />
+            <div className="grid gap-2">
+              <Label htmlFor="issue-rung">Rung</Label>
+              <Input
+                id="issue-rung"
+                value={rung}
+                inputMode="numeric"
+                maxLength={32}
+                placeholder="14"
+                className="font-mono"
+                onChange={(event) => setRung(event.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="issue-type">Type</Label>
+              <Select value={typeValue} onValueChange={setTypeId}>
+                <SelectTrigger id="issue-type" className="w-full">
+                  <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {types.map((type) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <button
+                type="button"
+                className="w-fit text-xs font-medium text-foreground underline-offset-2 hover:underline"
+                onClick={onManageTypes}
+              >
+                Add a type
+              </button>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="issue-status">Status</Label>
+              <Select
+                value={status}
+                onValueChange={(value) => setStatus(value as IssueStatus)}
+              >
+                <SelectTrigger id="issue-status" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="resolved">Resolved</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <DialogFooter className="sm:justify-between">
+            {editing ? (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setConfirming(true)}
+              >
+                Delete
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={pending}>
+                Save issue
+              </Button>
+            </div>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this issue?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {name.trim() || "This issue"} will be removed from {projectName}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              onClick={() => void remove()}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Dialog>
+  )
+}
+
+function ChoiceField({
+  id,
+  label,
+  value,
+  emptyLabel,
+  options,
+  hint,
+  actionLabel,
+  onChange,
+  onAction,
+}: {
+  id: string
+  label: string
+  value: string
+  emptyLabel: string
+  options: NamedOption[]
+  hint?: string
+  actionLabel: string
+  onChange: (value: string) => void
+  onAction: () => void
+}) {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectItem value="none">{emptyLabel}</SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              {option.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {hint ? (
+        <p className="text-xs text-muted-foreground">
+          {hint}{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline-offset-2 hover:underline"
+            onClick={onAction}
+          >
+            {actionLabel}
+          </button>
+        </p>
+      ) : (
+        <button
+          type="button"
+          className="w-fit text-xs font-medium text-foreground underline-offset-2 hover:underline"
+          onClick={onAction}
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  )
+}

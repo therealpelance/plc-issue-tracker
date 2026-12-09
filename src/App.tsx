@@ -1,0 +1,849 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import type { ReactNode } from "react"
+import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react"
+import { cn } from "cn"
+import { LadderMark } from "@/components/ladder-mark"
+import {
+  IssueDialog,
+  draftFromIssue,
+  emptyDraft,
+  type IssueDraft,
+} from "@/components/issue-dialog"
+import { NameDialog } from "@/components/name-dialog"
+import { OptionsDialog } from "@/components/options-dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
+import { unwrap } from "@/lib/api"
+import { formatDate, messageOf } from "@/lib/format"
+import type {
+  Issue,
+  IssueInput,
+  IssueStatus,
+  NamedOption,
+  Project,
+  RungbookApi,
+} from "@/lib/types"
+
+type StatusFilter = "all" | IssueStatus
+type NameRequest =
+  { mode: "create" } | { mode: "rename"; id: string; initial: string }
+
+export default function App() {
+  const api = window.rungbook
+  if (!api) return <DesktopOnly />
+  return <Tracker api={api} />
+}
+
+function DesktopOnly() {
+  return (
+    <main className="flex h-svh items-center justify-center bg-background p-8">
+      <div className="max-w-md">
+        <LadderMark className="mb-4 size-8 text-rung" />
+        <h1 className="text-xl font-medium">Rungbook runs as a desktop app</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Start it with <span className="font-mono">npm run dev</span>, or
+          install a build from <span className="font-mono">npm run dist</span>.
+          Issues are saved on this computer, not in a browser tab.
+        </p>
+      </div>
+    </main>
+  )
+}
+
+function Tracker({ api }: { api: RungbookApi }) {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [programs, setPrograms] = useState<NamedOption[]>([])
+  const [routines, setRoutines] = useState<NamedOption[]>([])
+  const [types, setTypes] = useState<NamedOption[]>([])
+  const [issues, setIssues] = useState<Issue[]>([])
+  const [booting, setBooting] = useState(true)
+  const [bootError, setBootError] = useState<string | null>(null)
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null)
+  const [banner, setBanner] = useState<string | null>(null)
+  const [detailVersion, setDetailVersion] = useState(0)
+  const [query, setQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [typeFilter, setTypeFilter] = useState("all")
+  const [programFilter, setProgramFilter] = useState("all")
+  const [routineFilter, setRoutineFilter] = useState("all")
+  const [nameRequest, setNameRequest] = useState<NameRequest | null>(null)
+  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
+  const [programsOpen, setProgramsOpen] = useState(false)
+  const [routinesOpen, setRoutinesOpen] = useState(false)
+  const [typesOpen, setTypesOpen] = useState(false)
+  const [issueOpen, setIssueOpen] = useState(false)
+  const [editing, setEditing] = useState<Issue | null>(null)
+  const [draft, setDraft] = useState<IssueDraft | null>(null)
+  const [formKey, setFormKey] = useState(0)
+  const [pendingStatusId, setPendingStatusId] = useState<string | null>(null)
+  const loadedOnce = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void unwrap(api.listProjects())
+      .then(async (nextProjects) => {
+        const nextTypes = await unwrap(api.listTypes())
+        if (cancelled) return
+        loadedOnce.current = true
+        setProjects(nextProjects)
+        setTypes(nextTypes)
+        setProjectId((current) => {
+          if (
+            current &&
+            nextProjects.some((project) => project.id === current)
+          ) {
+            return current
+          }
+          return nextProjects[0]?.id ?? null
+        })
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        const text = messageOf(error)
+        if (loadedOnce.current) setBanner(text)
+        else setBootError(text)
+      })
+      .finally(() => {
+        if (!cancelled) setBooting(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, detailVersion])
+
+  useEffect(() => {
+    if (!projectId) return
+    let cancelled = false
+    const requestedId = projectId
+    void Promise.all([
+      unwrap(api.listPrograms(requestedId)),
+      unwrap(api.listRoutines(requestedId)),
+      unwrap(api.listIssues(requestedId)),
+    ])
+      .then(([nextPrograms, nextRoutines, nextIssues]) => {
+        if (cancelled) return
+        setPrograms(nextPrograms)
+        setRoutines(nextRoutines)
+        setIssues(nextIssues)
+        setBanner(null)
+        setLoadedProjectId(requestedId)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setPrograms([])
+        setRoutines([])
+        setIssues([])
+        setBanner(messageOf(error))
+        setLoadedProjectId(requestedId)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, projectId, detailVersion])
+
+  const project = projects.find((item) => item.id === projectId) ?? null
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return issues.filter((issue) => {
+      if (statusFilter !== "all" && issue.status !== statusFilter) return false
+      if (typeFilter !== "all" && issue.typeId !== typeFilter) return false
+      if (programFilter !== "all" && issue.programId !== programFilter) {
+        return false
+      }
+      if (routineFilter !== "all" && issue.routineId !== routineFilter) {
+        return false
+      }
+      if (!needle) return true
+      const haystack = [
+        issue.name,
+        issue.description,
+        issue.rung,
+        issue.programName ?? "",
+        issue.routineName ?? "",
+        issue.typeName ?? "",
+      ]
+        .join("\n")
+        .toLowerCase()
+      return haystack.includes(needle)
+    })
+  }, [issues, programFilter, query, routineFilter, statusFilter, typeFilter])
+
+  const openCount = issues.filter((issue) => issue.status === "open").length
+  const resolvedCount = issues.length - openCount
+
+  function selectProject(id: string) {
+    if (id === projectId) return
+    setProjectId(id)
+    setPrograms([])
+    setRoutines([])
+    setIssues([])
+    setQuery("")
+    setStatusFilter("all")
+    setTypeFilter("all")
+    setProgramFilter("all")
+    setRoutineFilter("all")
+    setBanner(null)
+  }
+
+  function refresh() {
+    setDetailVersion((version) => version + 1)
+  }
+
+  function openCreate() {
+    if (!project || types.length === 0) return
+    setEditing(null)
+    setDraft(emptyDraft(types))
+    setFormKey((key) => key + 1)
+    setIssueOpen(true)
+  }
+
+  function openEdit(issue: Issue) {
+    setEditing(issue)
+    setDraft(draftFromIssue(issue))
+    setFormKey((key) => key + 1)
+    setIssueOpen(true)
+  }
+
+  async function saveIssue(input: Omit<IssueInput, "projectId">) {
+    if (!project) return
+    const payload = { ...input, projectId: project.id }
+    if (editing) await unwrap(api.updateIssue(editing.id, payload))
+    else await unwrap(api.createIssue(payload))
+    refresh()
+  }
+
+  async function removeIssue() {
+    if (!editing) return
+    await unwrap(api.deleteIssue(editing.id))
+    refresh()
+  }
+
+  async function toggleStatus(issue: Issue) {
+    setPendingStatusId(issue.id)
+    setBanner(null)
+    try {
+      await unwrap(
+        api.setIssueStatus(
+          issue.id,
+          issue.status === "open" ? "resolved" : "open"
+        )
+      )
+      refresh()
+    } catch (error) {
+      setBanner(messageOf(error))
+    } finally {
+      setPendingStatusId(null)
+    }
+  }
+
+  async function submitName(name: string) {
+    if (!nameRequest) return
+    if (nameRequest.mode === "create") {
+      const created = await unwrap(api.createProject(name))
+      setProjectId(created.id)
+      setPrograms([])
+      setRoutines([])
+      setIssues([])
+    } else {
+      await unwrap(api.renameProject(nameRequest.id, name))
+    }
+    refresh()
+  }
+
+  async function removeProject() {
+    if (!deleteProjectId) return
+    await unwrap(api.deleteProject(deleteProjectId))
+    if (deleteProjectId === projectId) setProjectId(null)
+    setDeleteProjectId(null)
+    refresh()
+  }
+
+  if (booting && projects.length === 0 && !bootError) {
+    return (
+      <ScreenMessage title="Opening your projects">
+        Rungbook is reading the database on this computer.
+      </ScreenMessage>
+    )
+  }
+
+  if (bootError && projects.length === 0) {
+    return (
+      <ScreenMessage title="Could not open Rungbook">
+        {bootError}
+        <Button
+          className="mt-4"
+          onClick={() => {
+            setBootError(null)
+            setBooting(true)
+            refresh()
+          }}
+        >
+          Try again
+        </Button>
+      </ScreenMessage>
+    )
+  }
+
+  return (
+    <div className="flex h-svh overflow-hidden bg-background text-foreground">
+      <aside className="flex w-72 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+        <div className="flex items-center gap-3 px-4 py-4">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-primary">
+            <LadderMark className="size-5" />
+          </span>
+          <div>
+            <div className="text-sm font-semibold tracking-tight">Rungbook</div>
+            <div className="text-xs text-sidebar-foreground/70">
+              PLC logic issues
+            </div>
+          </div>
+        </div>
+        <div className="px-3">
+          <Button
+            className="w-full bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
+            onClick={() => setNameRequest({ mode: "create" })}
+          >
+            <Plus />
+            New project
+          </Button>
+        </div>
+        <div className="mt-4 px-4 text-xs font-medium tracking-wide text-sidebar-foreground/60 uppercase">
+          Projects
+        </div>
+        <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          {projects.length === 0 ? (
+            <p className="px-2 py-3 text-sm text-sidebar-foreground/70">
+              No projects yet.
+            </p>
+          ) : (
+            <ul className="space-y-0.5">
+              {projects.map((item) => {
+                const selected = item.id === projectId
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left",
+                        selected
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                          : "hover:bg-sidebar-accent/70"
+                      )}
+                      onClick={() => selectProject(item.id)}
+                    >
+                      <span className="truncate text-sm font-medium">
+                        {item.name}
+                      </span>
+                      <span
+                        className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
+                        title={`${item.openIssueCount} open`}
+                      >
+                        {item.openIssueCount}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+        <Separator className="bg-sidebar-border" />
+        <div className="space-y-1 p-3">
+          <Button
+            variant="ghost"
+            className="w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            onClick={() => setTypesOpen(true)}
+          >
+            Issue types
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            onClick={() =>
+              void unwrap(api.showDataFile()).catch((error: unknown) =>
+                setBanner(messageOf(error))
+              )
+            }
+          >
+            <FolderOpen />
+            Saved on this computer
+          </Button>
+        </div>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        {banner ? (
+          <div
+            className="border-b border-destructive/30 bg-destructive/10 px-5 py-2 text-sm text-destructive"
+            role="alert"
+          >
+            {banner}
+          </div>
+        ) : null}
+        {!project ? (
+          <div className="flex flex-1 items-center justify-center p-8">
+            <div className="max-w-md">
+              <h1 className="text-2xl font-medium tracking-tight">
+                No projects yet
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                A project is one machine, line, or controller. Each project
+                starts with empty program and routine lists. Names you add there
+                are available on every issue in that project.
+              </p>
+              <Button
+                className="mt-5"
+                onClick={() => setNameRequest({ mode: "create" })}
+              >
+                <Plus />
+                New project
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <header className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1">
+                  <h1 className="truncate text-xl font-medium tracking-tight">
+                    {project.name}
+                  </h1>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Rename ${project.name}`}
+                    onClick={() =>
+                      setNameRequest({
+                        mode: "rename",
+                        id: project.id,
+                        initial: project.name,
+                      })
+                    }
+                  >
+                    <Pencil />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-destructive hover:text-destructive"
+                    aria-label={`Delete ${project.name}`}
+                    onClick={() => setDeleteProjectId(project.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {openCount} open · {issues.length}{" "}
+                  {issues.length === 1 ? "issue" : "issues"}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setProgramsOpen(true)}>
+                  Programs
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {programs.length}
+                  </span>
+                </Button>
+                <Button variant="outline" onClick={() => setRoutinesOpen(true)}>
+                  Routines
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {routines.length}
+                  </span>
+                </Button>
+                <Button onClick={openCreate} disabled={types.length === 0}>
+                  <Plus />
+                  New issue
+                </Button>
+              </div>
+            </header>
+
+            <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+              <Input
+                value={query}
+                placeholder="Search issues, rungs, programs"
+                aria-label="Search issues"
+                className="w-full max-w-xs"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <div className="flex rounded-lg bg-muted p-0.5">
+                {(
+                  [
+                    ["all", `All ${issues.length}`],
+                    ["open", `Open ${openCount}`],
+                    ["resolved", `Resolved ${resolvedCount}`],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium",
+                      statusFilter === value
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    )}
+                    onClick={() => setStatusFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <FilterSelect
+                label="Type"
+                value={typeFilter}
+                onChange={setTypeFilter}
+                options={types}
+              />
+              {programs.length > 0 ? (
+                <FilterSelect
+                  label="Program"
+                  value={programFilter}
+                  onChange={setProgramFilter}
+                  options={programs}
+                />
+              ) : null}
+              {routines.length > 0 ? (
+                <FilterSelect
+                  label="Routine"
+                  value={routineFilter}
+                  onChange={setRoutineFilter}
+                  options={routines}
+                />
+              ) : null}
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {loadedProjectId !== project.id ? (
+                <p className="px-5 py-8 text-sm text-muted-foreground">
+                  Loading issues…
+                </p>
+              ) : issues.length === 0 ? (
+                <div className="mx-auto max-w-lg px-5 py-16">
+                  <h2 className="text-lg font-medium">
+                    No issues on {project.name}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    Program and routine lists start empty. Add the names this
+                    project uses, then log a rung. Those names show up on every
+                    issue in this project only.
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setProgramsOpen(true)}
+                    >
+                      Add a program
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setRoutinesOpen(true)}
+                    >
+                      Add a routine
+                    </Button>
+                    <Button onClick={openCreate}>New issue</Button>
+                  </div>
+                </div>
+              ) : filtered.length === 0 ? (
+                <p className="px-5 py-8 text-sm text-muted-foreground">
+                  No issues match these filters.
+                </p>
+              ) : (
+                <ul>
+                  {filtered.map((issue) => (
+                    <li
+                      key={issue.id}
+                      className="flex items-start gap-3 border-b px-5 py-3"
+                    >
+                      <div className="w-28 shrink-0 pt-0.5">
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "max-w-full",
+                            typeBadgeClass(issue.typeId)
+                          )}
+                        >
+                          {issue.typeName ?? "Type"}
+                        </Badge>
+                      </div>
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 text-left"
+                        onClick={() => openEdit(issue)}
+                      >
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span
+                            className={cn(
+                              "truncate font-medium",
+                              issue.status === "resolved" &&
+                                "text-muted-foreground"
+                            )}
+                          >
+                            {issue.name}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 font-mono text-sm",
+                              issue.rung ? "text-rung" : "text-muted-foreground"
+                            )}
+                          >
+                            {issue.rung ? `Rung ${issue.rung}` : "—"}
+                          </span>
+                        </div>
+                        <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                          {issue.programName ?? "—"} ·{" "}
+                          {issue.routineName ?? "—"}
+                        </div>
+                        {issue.description ? (
+                          <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
+                            {issue.description}
+                          </p>
+                        ) : null}
+                      </button>
+                      <div className="flex w-28 shrink-0 flex-col items-end gap-1">
+                        <span className="text-xs text-muted-foreground">
+                          {formatDate(issue.updatedAt)}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={pendingStatusId === issue.id}
+                          onClick={() => void toggleStatus(issue)}
+                        >
+                          {issue.status === "open" ? "Resolve" : "Reopen"}
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      {nameRequest ? (
+        <NameDialog
+          key={
+            nameRequest.mode === "rename" ? nameRequest.id : "create-project"
+          }
+          title={
+            nameRequest.mode === "create" ? "New project" : "Rename project"
+          }
+          description={
+            nameRequest.mode === "create"
+              ? "Projects keep their own program and routine lists. A new project starts with both lists empty."
+              : "This only changes the project name. Issues stay where they are."
+          }
+          label="Project name"
+          initial={nameRequest.mode === "rename" ? nameRequest.initial : ""}
+          confirmLabel={nameRequest.mode === "create" ? "Create" : "Save"}
+          onOpenChange={(open) => {
+            if (!open) setNameRequest(null)
+          }}
+          onSubmit={submitName}
+        />
+      ) : null}
+
+      {programsOpen && project ? (
+        <OptionsDialog
+          title={`Programs for ${project.name}`}
+          description="These names are available on every issue in this project. Other projects keep their own lists, and a new project starts with none."
+          placeholder="Program name"
+          options={programs}
+          onOpenChange={setProgramsOpen}
+          onCreate={async (name) => {
+            await unwrap(api.createProgram(project.id, name))
+            refresh()
+          }}
+          onRename={async (id, name) => {
+            await unwrap(api.renameProgram(id, name))
+            refresh()
+          }}
+          onDelete={async (id) => {
+            await unwrap(api.deleteProgram(id))
+            refresh()
+          }}
+        />
+      ) : null}
+
+      {routinesOpen && project ? (
+        <OptionsDialog
+          title={`Routines for ${project.name}`}
+          description="These names are available on every issue in this project. Other projects keep their own lists, and a new project starts with none."
+          placeholder="Routine name"
+          options={routines}
+          onOpenChange={setRoutinesOpen}
+          onCreate={async (name) => {
+            await unwrap(api.createRoutine(project.id, name))
+            refresh()
+          }}
+          onRename={async (id, name) => {
+            await unwrap(api.renameRoutine(id, name))
+            refresh()
+          }}
+          onDelete={async (id) => {
+            await unwrap(api.deleteRoutine(id))
+            refresh()
+          }}
+        />
+      ) : null}
+
+      {typesOpen ? (
+        <OptionsDialog
+          title="Issue types"
+          description="Types are shared by every project. Bug, New feature, and Change are always available. Add any others you use."
+          placeholder="Type name"
+          options={types}
+          onOpenChange={setTypesOpen}
+          onCreate={async (name) => {
+            await unwrap(api.createType(name))
+            refresh()
+          }}
+          onRename={async (id, name) => {
+            await unwrap(api.renameType(id, name))
+            refresh()
+          }}
+          onDelete={async (id) => {
+            await unwrap(api.deleteType(id))
+            refresh()
+          }}
+        />
+      ) : null}
+
+      {issueOpen && draft && project ? (
+        <IssueDialog
+          key={formKey}
+          projectName={project.name}
+          draft={draft}
+          editing={editing !== null}
+          programs={programs}
+          routines={routines}
+          types={types}
+          onOpenChange={(open) => {
+            setIssueOpen(open)
+            if (!open) setEditing(null)
+          }}
+          onManagePrograms={() => setProgramsOpen(true)}
+          onManageRoutines={() => setRoutinesOpen(true)}
+          onManageTypes={() => setTypesOpen(true)}
+          onSubmit={saveIssue}
+          onDelete={removeIssue}
+        />
+      ) : null}
+
+      <AlertDialog
+        open={deleteProjectId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteProjectId(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {project?.name ?? "this project"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Its issues, programs, and routines are removed. Issue types you
+              added stay available on every other project.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                void removeProject().catch((error: unknown) =>
+                  setBanner(messageOf(error))
+                )
+              }
+            >
+              Delete project
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: NamedOption[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="w-40" aria-label={label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        <SelectItem value="all">Any {label.toLowerCase()}</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option.id} value={option.id}>
+            {option.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function typeBadgeClass(typeId: string) {
+  if (typeId === "type-bug") {
+    return "border-transparent bg-red-100 text-red-950"
+  }
+  if (typeId === "type-feature") {
+    return "border-transparent bg-emerald-100 text-emerald-950"
+  }
+  if (typeId === "type-change") {
+    return "border-transparent bg-amber-100 text-amber-950"
+  }
+  return "border-transparent bg-secondary text-secondary-foreground"
+}
+
+function ScreenMessage({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <main className="flex h-svh items-center justify-center bg-background p-8">
+      <div className="max-w-md">
+        <h1 className="text-xl font-medium">{title}</h1>
+        <div className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          {children}
+        </div>
+      </div>
+    </main>
+  )
+}

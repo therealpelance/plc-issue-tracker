@@ -1,0 +1,150 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test from "node:test"
+import { createRequire } from "node:module"
+
+const require = createRequire(import.meta.url)
+const db = require("../electron/db.cjs")
+
+test("projects keep their own programs and routines, types are global", () => {
+  db.openDatabase(":memory:")
+  try {
+    const types = db.listTypes()
+    assert.deepEqual(
+      types.map((type) => type.name),
+      ["Bug", "New feature", "Change"]
+    )
+    assert.equal(types.every((type) => type.builtin), true)
+
+    const packer = db.createProject("Line 3 Packer")
+    assert.deepEqual(db.listPrograms(packer.id), [])
+    assert.deepEqual(db.listRoutines(packer.id), [])
+
+    const program = db.createProgram(packer.id, "MainProgram")
+    const routine = db.createRoutine(packer.id, "AutoCycle")
+    assert.throws(
+      () => db.createProgram(packer.id, " mainprogram "),
+      /already on this project/
+    )
+
+    const bug = types.find((type) => type.name === "Bug")
+    const issue = db.createIssue({
+      projectId: packer.id,
+      name: "Conveyor will not restart",
+      description: "After an e-stop, rung never seals in.",
+      programId: program.id,
+      routineId: routine.id,
+      rung: "14",
+      typeId: bug.id,
+      status: "open",
+    })
+    assert.equal(issue.programName, "MainProgram")
+    assert.equal(issue.routineName, "AutoCycle")
+    assert.equal(issue.rung, "14")
+    assert.equal(issue.typeName, "Bug")
+
+    assert.throws(() => db.deleteProgram(program.id), /still uses this program/)
+    assert.throws(() => db.deleteType(bug.id), /stay available/)
+    assert.throws(() => db.renameType(bug.id, "Defect"), /stay as they are/)
+
+    const safety = db.createType("Safety")
+    assert.throws(() => db.createType("safety"), /already exists/)
+
+    const filler = db.createProject("Filler")
+    assert.deepEqual(db.listPrograms(filler.id), [])
+    assert.deepEqual(db.listRoutines(filler.id), [])
+    assert.deepEqual(
+      db.listTypes().map((type) => type.name),
+      ["Bug", "New feature", "Change", "Safety"]
+    )
+
+    const fillerIssue = db.createIssue({
+      projectId: filler.id,
+      name: "Add cap check",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: safety.id,
+    })
+    assert.equal(fillerIssue.typeName, "Safety")
+    assert.equal(fillerIssue.programId, null)
+    assert.equal(fillerIssue.rung, "")
+
+    assert.throws(
+      () =>
+        db.createIssue({
+          projectId: filler.id,
+          name: "Wrong program",
+          description: "",
+          programId: program.id,
+          routineId: null,
+          rung: "1",
+          typeId: bug.id,
+        }),
+      /not on this project/
+    )
+
+    const renamed = db.renameProgram(program.id, "MainTask")
+    assert.equal(renamed.name, "MainTask")
+    const reread = db.listIssues(packer.id).find((item) => item.id === issue.id)
+    assert.equal(reread?.programName, "MainTask")
+
+    const resolved = db.setIssueStatus(issue.id, "resolved")
+    assert.equal(resolved.status, "resolved")
+
+    db.deleteProject(packer.id)
+    assert.equal(
+      db.listProjects().some((project) => project.id === packer.id),
+      false
+    )
+    assert.equal(
+      db.listTypes().some((type) => type.name === "Safety"),
+      true
+    )
+    assert.equal(db.listIssues(filler.id).length, 1)
+
+    const odd = db.createProject("Robert'); DROP TABLE issues;--")
+    assert.equal(db.listProjects().some((project) => project.id === odd.id), true)
+    assert.equal(db.listIssues(filler.id).length, 1)
+  } finally {
+    db.closeDatabase()
+  }
+})
+
+test("a database file keeps issues after it is closed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rungbook-"))
+  const file = join(dir, "rungbook.sqlite")
+  try {
+    db.openDatabase(file)
+    const project = db.createProject("Panel")
+    const change = db.listTypes().find((type) => type.name === "Change")
+    db.createIssue({
+      projectId: project.id,
+      name: "Retune timer",
+      description: "T4:0",
+      programId: null,
+      routineId: null,
+      rung: "0",
+      typeId: change.id,
+    })
+    db.closeDatabase()
+
+    db.openDatabase(file)
+    const issues = db.listIssues(db.listProjects()[0].id)
+    assert.equal(issues.length, 1)
+    assert.equal(issues[0].name, "Retune timer")
+    assert.equal(issues[0].rung, "0")
+    assert.equal(issues[0].typeName, "Change")
+    assert.deepEqual(
+      db.listTypes().map((type) => type.name),
+      ["Bug", "New feature", "Change"]
+    )
+    db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

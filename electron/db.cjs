@@ -1,0 +1,666 @@
+const { randomUUID } = require("node:crypto")
+const { DatabaseSync } = require("node:sqlite")
+
+const LIMITS = {
+  projectName: 80,
+  optionName: 80,
+  issueName: 140,
+  description: 10000,
+  rung: 32,
+  projects: 200,
+  optionsPerProject: 300,
+  types: 100,
+  issuesPerProject: 5000,
+}
+
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/
+
+const BUILTIN_TYPES = [
+  { id: "type-bug", name: "Bug" },
+  { id: "type-feature", name: "New feature" },
+  { id: "type-change", name: "Change" },
+]
+
+class AppError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = "AppError"
+  }
+}
+
+let database = null
+let dataFilePath = ""
+
+function openDatabase(file) {
+  if (database) {
+    database.close()
+    database = null
+  }
+  const next = new DatabaseSync(file)
+  try {
+    next.exec("PRAGMA foreign_keys = ON")
+    next.exec("PRAGMA busy_timeout = 3000")
+    if (file !== ":memory:") {
+      next.exec("PRAGMA journal_mode = WAL")
+    }
+    migrate(next)
+    database = next
+    dataFilePath = file
+    seedTypes()
+    return next
+  } catch (error) {
+    try {
+      next.close()
+    } catch {
+      // The handle may already be closed.
+    }
+    database = null
+    throw error
+  }
+}
+
+function closeDatabase() {
+  if (!database) return
+  database.close()
+  database = null
+}
+
+function getDataFilePath() {
+  return dataFilePath
+}
+
+function migrate(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS programs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE (project_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS routines (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE (project_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS issue_types (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      is_builtin INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS issues (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      program_id TEXT REFERENCES programs(id) ON DELETE RESTRICT,
+      routine_id TEXT REFERENCES routines(id) ON DELETE RESTRICT,
+      rung TEXT NOT NULL DEFAULT '',
+      type_id TEXT NOT NULL REFERENCES issue_types(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS issues_project_idx ON issues (project_id, updated_at);
+    CREATE INDEX IF NOT EXISTS programs_project_idx ON programs (project_id);
+    CREATE INDEX IF NOT EXISTS routines_project_idx ON routines (project_id);
+  `)
+}
+
+function seedTypes() {
+  const now = new Date().toISOString()
+  const insert = database.prepare(
+    `INSERT OR IGNORE INTO issue_types (id, name, is_builtin, created_at)
+     VALUES (?, ?, 1, ?)`
+  )
+  withTransaction(() => {
+    for (const type of BUILTIN_TYPES) {
+      insert.run(type.id, type.name, now)
+    }
+  })
+}
+
+function withTransaction(fn) {
+  database.exec("BEGIN")
+  try {
+    const value = fn()
+    database.exec("COMMIT")
+    return value
+  } catch (error) {
+    try {
+      database.exec("ROLLBACK")
+    } catch {
+      // The transaction may already be closed.
+    }
+    throw error
+  }
+}
+
+function requireDb() {
+  if (!database) throw new AppError("The local database is not open.")
+  return database
+}
+
+function cleanName(value, label, max) {
+  if (typeof value !== "string") throw new AppError(`${label} is required.`)
+  const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
+  if (!name) throw new AppError(`${label} is required.`)
+  if (name.length > max) {
+    throw new AppError(`${label} must be ${max} characters or fewer.`)
+  }
+  return name
+}
+
+function cleanText(value, label, max, multiline) {
+  if (value === undefined || value === null) return ""
+  if (typeof value !== "string") throw new AppError(`${label} is not valid.`)
+  let text = value.replace(/\u0000/g, "")
+  if (!multiline) text = text.replace(/[\r\n]/g, " ")
+  text = text.trim()
+  if (text.length > max) {
+    throw new AppError(`${label} must be ${max} characters or fewer.`)
+  }
+  return text
+}
+
+function requireId(value, label) {
+  if (typeof value !== "string" || !ID_RE.test(value)) {
+    throw new AppError(`${label} is required.`)
+  }
+  return value
+}
+
+function optionalId(value) {
+  if (value === undefined || value === null || value === "" || value === "none") {
+    return null
+  }
+  if (typeof value !== "string" || !ID_RE.test(value)) {
+    throw new AppError("That selection is not valid.")
+  }
+  return value
+}
+
+function cleanStatus(value) {
+  if (value === undefined || value === null || value === "") return "open"
+  if (value === "open" || value === "resolved") return value
+  throw new AppError("Status must be open or resolved.")
+}
+
+function mapUnique(error, message) {
+  if (
+    error &&
+    error.code === "ERR_SQLITE_ERROR" &&
+    String(error.message).includes("UNIQUE")
+  ) {
+    return new AppError(message)
+  }
+  return error
+}
+
+function countOf(sql, ...params) {
+  const row = requireDb().prepare(sql).get(...params)
+  return row ? Number(row.n) : 0
+}
+
+function assertProject(id) {
+  const row = requireDb().prepare("SELECT id FROM projects WHERE id = ?").get(id)
+  if (!row) throw new AppError("That project was not found.")
+}
+
+function mapProject(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    issueCount: Number(row.issue_count),
+    openIssueCount: Number(row.open_issue_count),
+  }
+}
+
+function listProjects() {
+  const rows = requireDb()
+    .prepare(
+      `SELECT
+         p.id,
+         p.name,
+         p.created_at,
+         p.updated_at,
+         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count,
+         (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issue_count
+       FROM projects p
+       ORDER BY p.name COLLATE NOCASE`
+    )
+    .all()
+  return rows.map(mapProject)
+}
+
+function createProject(name) {
+  name = cleanName(name, "Project name", LIMITS.projectName)
+  if (countOf("SELECT COUNT(*) AS n FROM projects") >= LIMITS.projects) {
+    throw new AppError("You already have 200 projects.")
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare(
+      "INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)"
+    )
+    .run(id, name, now, now)
+  return listProjects().find((project) => project.id === id)
+}
+
+function renameProject(id, name) {
+  id = requireId(id, "Project")
+  name = cleanName(name, "Project name", LIMITS.projectName)
+  assertProject(id)
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare("UPDATE projects SET name = ?, updated_at = ? WHERE id = ?")
+    .run(name, now, id)
+  return listProjects().find((project) => project.id === id)
+}
+
+function deleteProject(id) {
+  id = requireId(id, "Project")
+  assertProject(id)
+  withTransaction(() => {
+    const db = requireDb()
+    db.prepare("DELETE FROM issues WHERE project_id = ?").run(id)
+    db.prepare("DELETE FROM programs WHERE project_id = ?").run(id)
+    db.prepare("DELETE FROM routines WHERE project_id = ?").run(id)
+    db.prepare("DELETE FROM projects WHERE id = ?").run(id)
+  })
+  return null
+}
+
+function listNamed(table, projectId) {
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  const rows = requireDb()
+    .prepare(
+      `SELECT id, name FROM ${table} WHERE project_id = ? ORDER BY name COLLATE NOCASE`
+    )
+    .all(projectId)
+  return rows.map((row) => ({ id: row.id, name: row.name, builtin: false }))
+}
+
+function createNamed(table, projectId, name, label) {
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  name = cleanName(name, label, LIMITS.optionName)
+  const existing = countOf(
+    `SELECT COUNT(*) AS n FROM ${table} WHERE project_id = ?`,
+    projectId
+  )
+  if (existing >= LIMITS.optionsPerProject) {
+    throw new AppError(`This project already has ${LIMITS.optionsPerProject} ${label.toLowerCase()}s.`)
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare(
+        `INSERT INTO ${table} (id, project_id, name, created_at) VALUES (?, ?, ?, ?)`
+      )
+      .run(id, projectId, name, now)
+  } catch (error) {
+    throw mapUnique(error, `That ${label.toLowerCase()} is already on this project.`)
+  }
+  return { id, name, builtin: false }
+}
+
+function renameNamed(table, id, name, label) {
+  id = requireId(id, label)
+  name = cleanName(name, label, LIMITS.optionName)
+  const row = requireDb()
+    .prepare(`SELECT id FROM ${table} WHERE id = ?`)
+    .get(id)
+  if (!row) throw new AppError(`That ${label.toLowerCase()} was not found.`)
+  try {
+    requireDb().prepare(`UPDATE ${table} SET name = ? WHERE id = ?`).run(name, id)
+  } catch (error) {
+    throw mapUnique(error, `That ${label.toLowerCase()} is already on this project.`)
+  }
+  return { id, name, builtin: false }
+}
+
+function deleteNamed(table, column, id, label) {
+  id = requireId(id, label)
+  const row = requireDb()
+    .prepare(`SELECT id FROM ${table} WHERE id = ?`)
+    .get(id)
+  if (!row) throw new AppError(`That ${label.toLowerCase()} was not found.`)
+  const used = countOf(`SELECT COUNT(*) AS n FROM issues WHERE ${column} = ?`, id)
+  if (used > 0) {
+    const noun = used === 1 ? "issue still uses" : "issues still use"
+    throw new AppError(
+      `${used} ${noun} this ${label.toLowerCase()}. Change those issues first.`
+    )
+  }
+  requireDb().prepare(`DELETE FROM ${table} WHERE id = ?`).run(id)
+  return null
+}
+
+function listPrograms(projectId) {
+  return listNamed("programs", projectId)
+}
+
+function createProgram(projectId, name) {
+  return createNamed("programs", projectId, name, "Program")
+}
+
+function renameProgram(id, name) {
+  return renameNamed("programs", id, name, "Program")
+}
+
+function deleteProgram(id) {
+  return deleteNamed("programs", "program_id", id, "Program")
+}
+
+function listRoutines(projectId) {
+  return listNamed("routines", projectId)
+}
+
+function createRoutine(projectId, name) {
+  return createNamed("routines", projectId, name, "Routine")
+}
+
+function renameRoutine(id, name) {
+  return renameNamed("routines", id, name, "Routine")
+}
+
+function deleteRoutine(id) {
+  return deleteNamed("routines", "routine_id", id, "Routine")
+}
+
+function listTypes() {
+  const rows = requireDb()
+    .prepare(
+      `SELECT id, name, is_builtin FROM issue_types
+       ORDER BY CASE id
+         WHEN 'type-bug' THEN 0
+         WHEN 'type-feature' THEN 1
+         WHEN 'type-change' THEN 2
+         ELSE 3
+       END, name COLLATE NOCASE`
+    )
+    .all()
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    builtin: row.is_builtin === 1,
+  }))
+}
+
+function createType(name) {
+  name = cleanName(name, "Type", LIMITS.optionName)
+  if (countOf("SELECT COUNT(*) AS n FROM issue_types") >= LIMITS.types) {
+    throw new AppError("You already have 100 issue types.")
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare(
+        "INSERT INTO issue_types (id, name, is_builtin, created_at) VALUES (?, ?, 0, ?)"
+      )
+      .run(id, name, now)
+  } catch (error) {
+    throw mapUnique(error, "That type already exists.")
+  }
+  return { id, name, builtin: false }
+}
+
+function renameType(id, name) {
+  id = requireId(id, "Type")
+  name = cleanName(name, "Type", LIMITS.optionName)
+  const row = requireDb()
+    .prepare("SELECT id, is_builtin FROM issue_types WHERE id = ?")
+    .get(id)
+  if (!row) throw new AppError("That type was not found.")
+  if (row.is_builtin === 1) {
+    throw new AppError(
+      "Bug, New feature, and Change stay as they are on every project."
+    )
+  }
+  try {
+    requireDb().prepare("UPDATE issue_types SET name = ? WHERE id = ?").run(name, id)
+  } catch (error) {
+    throw mapUnique(error, "That type already exists.")
+  }
+  return { id, name, builtin: false }
+}
+
+function deleteType(id) {
+  id = requireId(id, "Type")
+  const row = requireDb()
+    .prepare("SELECT id, is_builtin FROM issue_types WHERE id = ?")
+    .get(id)
+  if (!row) throw new AppError("That type was not found.")
+  if (row.is_builtin === 1) {
+    throw new AppError(
+      "Bug, New feature, and Change stay available on every project."
+    )
+  }
+  const used = countOf("SELECT COUNT(*) AS n FROM issues WHERE type_id = ?", id)
+  if (used > 0) {
+    const noun = used === 1 ? "issue still uses" : "issues still use"
+    throw new AppError(`${used} ${noun} this type. Change those issues first.`)
+  }
+  requireDb().prepare("DELETE FROM issue_types WHERE id = ?").run(id)
+  return null
+}
+
+const ISSUE_SELECT = `
+  SELECT
+    i.id,
+    i.project_id,
+    i.name,
+    i.description,
+    i.program_id,
+    i.routine_id,
+    i.rung,
+    i.type_id,
+    i.status,
+    i.created_at,
+    i.updated_at,
+    p.name AS program_name,
+    r.name AS routine_name,
+    t.name AS type_name
+  FROM issues i
+  LEFT JOIN programs p ON p.id = i.program_id
+  LEFT JOIN routines r ON r.id = i.routine_id
+  LEFT JOIN issue_types t ON t.id = i.type_id
+`
+
+function mapIssue(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    name: row.name,
+    description: row.description,
+    programId: row.program_id,
+    programName: row.program_name,
+    routineId: row.routine_id,
+    routineName: row.routine_name,
+    rung: row.rung,
+    typeId: row.type_id,
+    typeName: row.type_name,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function getIssue(id) {
+  const row = requireDb().prepare(`${ISSUE_SELECT} WHERE i.id = ?`).get(id)
+  if (!row) throw new AppError("That issue was not found.")
+  return mapIssue(row)
+}
+
+function listIssues(projectId) {
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  const rows = requireDb()
+    .prepare(
+      `${ISSUE_SELECT} WHERE i.project_id = ? ORDER BY i.updated_at DESC, i.name COLLATE NOCASE`
+    )
+    .all(projectId)
+  return rows.map(mapIssue)
+}
+
+function assertBelongs(table, id, projectId, label) {
+  const row = requireDb()
+    .prepare(`SELECT project_id FROM ${table} WHERE id = ?`)
+    .get(id)
+  if (!row || row.project_id !== projectId) {
+    throw new AppError(`That ${label} is not on this project.`)
+  }
+}
+
+function readIssueInput(input, existingProjectId) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new AppError("That issue is not valid.")
+  }
+  const projectId = existingProjectId ?? requireId(input.projectId, "Project")
+  assertProject(projectId)
+  const name = cleanName(input.name, "Issue name", LIMITS.issueName)
+  const description = cleanText(input.description, "Description", LIMITS.description, true)
+  const rung = cleanText(input.rung, "Rung", LIMITS.rung, false)
+  const programId = optionalId(input.programId)
+  const routineId = optionalId(input.routineId)
+  const typeId = requireId(input.typeId, "Type")
+  const status = cleanStatus(input.status)
+  if (programId) assertBelongs("programs", programId, projectId, "program")
+  if (routineId) assertBelongs("routines", routineId, projectId, "routine")
+  const type = requireDb()
+    .prepare("SELECT id FROM issue_types WHERE id = ?")
+    .get(typeId)
+  if (!type) throw new AppError("That type was not found.")
+  return { projectId, name, description, programId, routineId, rung, typeId, status }
+}
+
+function createIssue(input) {
+  const fields = readIssueInput(input, null)
+  const existing = countOf(
+    "SELECT COUNT(*) AS n FROM issues WHERE project_id = ?",
+    fields.projectId
+  )
+  if (existing >= LIMITS.issuesPerProject) {
+    throw new AppError("This project already has 5000 issues.")
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare(
+      `INSERT INTO issues (
+         id, project_id, name, description, program_id, routine_id, rung, type_id, status, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      id,
+      fields.projectId,
+      fields.name,
+      fields.description,
+      fields.programId,
+      fields.routineId,
+      fields.rung,
+      fields.typeId,
+      fields.status,
+      now,
+      now
+    )
+  return getIssue(id)
+}
+
+function updateIssue(id, input) {
+  id = requireId(id, "Issue")
+  const current = requireDb()
+    .prepare("SELECT project_id FROM issues WHERE id = ?")
+    .get(id)
+  if (!current) throw new AppError("That issue was not found.")
+  const fields = readIssueInput(input, current.project_id)
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare(
+      `UPDATE issues
+       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, updated_at = ?
+       WHERE id = ?`
+    )
+    .run(
+      fields.name,
+      fields.description,
+      fields.programId,
+      fields.routineId,
+      fields.rung,
+      fields.typeId,
+      fields.status,
+      now,
+      id
+    )
+  return getIssue(id)
+}
+
+function setIssueStatus(id, status) {
+  id = requireId(id, "Issue")
+  status = cleanStatus(status)
+  if (status !== "open" && status !== "resolved") {
+    throw new AppError("Status must be open or resolved.")
+  }
+  const now = new Date().toISOString()
+  const result = requireDb()
+    .prepare("UPDATE issues SET status = ?, updated_at = ? WHERE id = ?")
+    .run(status, now, id)
+  if (result.changes !== 1) throw new AppError("That issue was not found.")
+  return getIssue(id)
+}
+
+function deleteIssue(id) {
+  id = requireId(id, "Issue")
+  const result = requireDb().prepare("DELETE FROM issues WHERE id = ?").run(id)
+  if (result.changes !== 1) throw new AppError("That issue was not found.")
+  return null
+}
+
+module.exports = {
+  AppError,
+  openDatabase,
+  closeDatabase,
+  getDataFilePath,
+  listProjects,
+  createProject,
+  renameProject,
+  deleteProject,
+  listPrograms,
+  createProgram,
+  renameProgram,
+  deleteProgram,
+  listRoutines,
+  createRoutine,
+  renameRoutine,
+  deleteRoutine,
+  listTypes,
+  createType,
+  renameType,
+  deleteType,
+  listIssues,
+  createIssue,
+  updateIssue,
+  setIssueStatus,
+  deleteIssue,
+}

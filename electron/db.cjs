@@ -1,5 +1,6 @@
 const { randomUUID } = require("node:crypto")
 const { DatabaseSync } = require("node:sqlite")
+const { accountName } = require("./user.cjs")
 
 const LIMITS = {
   projectName: 80,
@@ -152,8 +153,8 @@ function cleanActor(value) {
   if (typeof value !== "string") {
     throw new AppError("Could not read the logged-in user.")
   }
-  const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
-  if (!name || name.length > 120) {
+  const name = accountName(value.replace(/[\u0000-\u001F\u007F]/g, ""))
+  if (!name || name.length > 80) {
     throw new AppError("Could not read the logged-in user.")
   }
   return name
@@ -161,7 +162,9 @@ function cleanActor(value) {
 
 function resolvedByFor(previousStatus, nextStatus, previousResolvedBy, actor) {
   if (nextStatus !== "resolved") return null
-  if (previousStatus === "resolved") return previousResolvedBy ?? null
+  if (previousStatus === "resolved" && previousResolvedBy) {
+    return cleanActor(previousResolvedBy)
+  }
   return cleanActor(actor)
 }
 
@@ -713,7 +716,7 @@ function releaseIssue(id, actor) {
     .get(id)
   if (!current) throw new AppError("That issue was not found.")
   if (!current.claimed_by) throw new AppError("That issue is unclaimed.")
-  if (current.claimed_by !== name) {
+  if (accountName(current.claimed_by) !== name) {
     throw new AppError("Only the person who claimed this issue can release it.")
   }
   const now = new Date().toISOString()

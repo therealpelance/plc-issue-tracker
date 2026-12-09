@@ -92,11 +92,11 @@ test("projects keep their own programs and routines, types are global", () => {
     const reread = db.listIssues(packer.id).find((item) => item.id === issue.id)
     assert.equal(reread?.programName, "MainTask")
 
-    const resolved = db.setIssueStatus(issue.id, "resolved", "ada")
+    const resolved = db.setIssueStatus(issue.id, "resolved", "SHOP\\ada")
     assert.equal(resolved.status, "resolved")
     assert.equal(resolved.resolvedBy, "ada")
     assert.equal(resolved.claimedBy, null)
-    const claimed = db.claimIssue(issue.id, "ada")
+    const claimed = db.claimIssue(issue.id, "SHOP\\ada")
     assert.equal(claimed.claimedBy, "ada")
     assert.throws(
       () => db.releaseIssue(issue.id, "other"),

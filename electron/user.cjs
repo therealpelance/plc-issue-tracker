@@ -1,24 +1,18 @@
 const os = require("node:os")
 
+function accountName(value) {
+  const name = typeof value === "string" ? value.trim() : ""
+  const slash = Math.max(name.lastIndexOf("\\"), name.lastIndexOf("/"))
+  return (slash >= 0 ? name.slice(slash + 1) : name).trim()
+}
+
 function currentUser() {
   const info = os.userInfo()
-  const name = typeof info.username === "string" ? info.username.trim() : ""
+  const name = accountName(typeof info.username === "string" ? info.username : "")
   if (!name || /[\u0000-\u001F\u007F]/.test(name) || name.length > 80) {
     throw new Error("Could not read the logged-in user.")
-  }
-  if (process.platform === "win32") {
-    const domain = process.env.USERDOMAIN
-    const computer = process.env.COMPUTERNAME
-    if (
-      domain &&
-      computer &&
-      domain.toLowerCase() !== computer.toLowerCase() &&
-      !/[\u0000-\u001F\u007F]/.test(domain)
-    ) {
-      return `${domain}\\${name}`.slice(0, 120)
-    }
   }
   return name
 }
 
-module.exports = { currentUser }
+module.exports = { accountName, currentUser }

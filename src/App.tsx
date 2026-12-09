@@ -310,7 +310,7 @@ function Tracker({ api }: { api: RungbookApi }) {
     setPendingClaimId(issue.id)
     setBanner(null)
     try {
-      if (issue.claimedBy && issue.claimedBy === currentUser) {
+      if (issue.claimedBy && accountName(issue.claimedBy) === currentUser) {
         await unwrap(api.releaseIssue(issue.id))
       } else {
         await unwrap(api.claimIssue(issue.id))
@@ -468,7 +468,9 @@ function Tracker({ api }: { api: RungbookApi }) {
               PLC logic issues
             </div>
             <div className="text-xs text-sidebar-foreground/80">
-              {currentUser ? `Logged in as ${currentUser}` : "Reading login…"}
+              {currentUser
+                ? `Logged in as ${accountName(currentUser)}`
+                : "Reading login…"}
             </div>
           </div>
         </div>
@@ -812,7 +814,7 @@ function Tracker({ api }: { api: RungbookApi }) {
                         </span>
                         <span className="text-xs leading-snug">
                           {issue.claimedBy
-                            ? `Claimed by ${issue.claimedBy}`
+                            ? `Claimed by ${accountName(issue.claimedBy)}`
                             : "Unclaimed"}
                         </span>
                         <Button
@@ -824,7 +826,8 @@ function Tracker({ api }: { api: RungbookApi }) {
                           }
                           onClick={() => void toggleClaim(issue)}
                         >
-                          {issue.claimedBy && issue.claimedBy === currentUser
+                          {issue.claimedBy &&
+                          accountName(issue.claimedBy) === currentUser
                             ? "Release"
                             : "Claim"}
                         </Button>
@@ -839,7 +842,7 @@ function Tracker({ api }: { api: RungbookApi }) {
                         </Button>
                         {issue.status === "resolved" && issue.resolvedBy ? (
                           <span className="text-xs leading-snug text-muted-foreground">
-                            Resolved by {issue.resolvedBy}
+                            Resolved by {accountName(issue.resolvedBy)}
                           </span>
                         ) : null}
                       </div>
@@ -1027,6 +1030,12 @@ function FilterSelect({
   )
 }
 
+function accountName(value: string) {
+  const slash = Math.max(value.lastIndexOf("\\"), value.lastIndexOf("/"))
+  const name = slash >= 0 ? value.slice(slash + 1) : value
+  return name.trim()
+}
+
 function typeBadgeClass(typeId: string) {
   if (typeId === "type-bug") {
     return "border-transparent bg-red-100 text-red-950"
@@ -1057,7 +1066,9 @@ function ScreenMessage({
           {children}
         </div>
         {user ? (
-          <p className="mt-4 text-sm text-foreground">Logged in as {user}</p>
+          <p className="mt-4 text-sm text-foreground">
+            Logged in as {accountName(user)}
+          </p>
         ) : null}
       </div>
     </main>

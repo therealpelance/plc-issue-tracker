@@ -45,7 +45,33 @@ export type IssueInput = {
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
+export type DatabaseSettings = {
+  serverUrl: string
+  token: string
+  hosting: boolean
+  serverRunning: boolean
+  hostToken: string
+  dataFile: string
+  port: number
+  shareUrls: string[]
+}
+
 export type RungbookApi = {
+  getConnection: () => Promise<ApiResult<DatabaseSettings>>
+  saveConnection: (
+    serverUrl: string,
+    token: string
+  ) => Promise<ApiResult<DatabaseSettings>>
+  chooseDatabaseFile: () => Promise<ApiResult<string | null>>
+  startHosting: (
+    dataFile: string,
+    port: number,
+    token: string
+  ) => Promise<ApiResult<DatabaseSettings>>
+  stopHosting: () => Promise<ApiResult<DatabaseSettings>>
+  showDatabaseFile: () => Promise<ApiResult<null>>
+  copyText: (text: string) => Promise<ApiResult<null>>
+  onOpenSettings: (callback: () => void) => () => void
   listProjects: () => Promise<ApiResult<Project[]>>
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>
@@ -73,8 +99,6 @@ export type RungbookApi = {
   updateIssue: (id: string, input: IssueInput) => Promise<ApiResult<Issue>>
   setIssueStatus: (id: string, status: IssueStatus) => Promise<ApiResult<Issue>>
   deleteIssue: (id: string) => Promise<ApiResult<null>>
-  dataFile: () => Promise<ApiResult<string>>
-  showDataFile: () => Promise<ApiResult<null>>
 }
 
 declare global {

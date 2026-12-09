@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react"
+import { Database, Pencil, Plus, Trash2 } from "lucide-react"
 import { cn } from "cn"
+import { DatabaseDialog } from "@/components/database-dialog"
 import { LadderMark } from "@/components/ladder-mark"
 import {
   IssueDialog,
@@ -40,6 +41,7 @@ import {
   type IssueSort,
 } from "@/lib/sort-issues"
 import type {
+  DatabaseSettings,
   Issue,
   IssueInput,
   IssueStatus,
@@ -67,7 +69,8 @@ function DesktopOnly() {
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Start it with <span className="font-mono">npm run dev</span>, or
           install a build from <span className="font-mono">npm run dist</span>.
-          Issues are saved on this computer, not in a browser tab.
+          The app talks to a Rungbook database server. It does not open the
+          database file itself.
         </p>
       </div>
     </main>
@@ -103,9 +106,43 @@ function Tracker({ api }: { api: RungbookApi }) {
   const [draft, setDraft] = useState<IssueDraft | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null)
+  const [connection, setConnection] = useState<DatabaseSettings | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const loadedOnce = useRef(false)
 
   useEffect(() => {
+    let cancelled = false
+    void unwrap(api.getConnection()).then((next) => {
+      if (cancelled) return
+      setConnection(next)
+      if (!next.serverUrl) {
+        setBooting(false)
+        setSettingsOpen(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [api])
+
+  useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
+
+  useEffect(() => {
+    if (!connection?.serverUrl) return
+    const tick = () => {
+      if (document.hidden) return
+      setDetailVersion((current) => current + 1)
+    }
+    const timer = window.setInterval(tick, 8000)
+    window.addEventListener("focus", tick)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", tick)
+    }
+  }, [connection?.serverUrl])
+
+  useEffect(() => {
+    if (!connection?.serverUrl) return
     let cancelled = false
     void unwrap(api.listProjects())
       .then(async (nextProjects) => {
@@ -136,7 +173,7 @@ function Tracker({ api }: { api: RungbookApi }) {
     return () => {
       cancelled = true
     }
-  }, [api, detailVersion])
+  }, [api, connection?.serverUrl, detailVersion])
 
   useEffect(() => {
     if (!projectId) return
@@ -293,29 +330,95 @@ function Tracker({ api }: { api: RungbookApi }) {
     refresh()
   }
 
+  function applyConnection(next: DatabaseSettings, close = false) {
+    setConnection(next)
+    if (close) setSettingsOpen(false)
+    setBanner(null)
+    setBootError(null)
+    setProjects([])
+    setProjectId(null)
+    setPrograms([])
+    setRoutines([])
+    setIssues([])
+    setLoadedProjectId(null)
+    loadedOnce.current = false
+    if (!next.serverUrl) {
+      setBooting(false)
+      return
+    }
+    setBooting(true)
+    refresh()
+  }
+
+  const settingsDialog =
+    settingsOpen && connection ? (
+      <DatabaseDialog
+        api={api}
+        open
+        settings={connection}
+        onOpenChange={setSettingsOpen}
+        onApply={(next, close) => applyConnection(next, close)}
+      />
+    ) : null
+
+  if (!connection) {
+    return (
+      <ScreenMessage title="Opening Rungbook">
+        Checking which database this computer uses.
+      </ScreenMessage>
+    )
+  }
+
+  if (!connection.serverUrl) {
+    return (
+      <>
+        <ScreenMessage title="Choose a database">
+          Rungbook keeps the issues in one database on a server. Host that
+          database on this computer, or enter the address of a database that is
+          already running. Other computers with Rungbook installed can use the
+          same address.
+          <Button className="mt-4" onClick={() => setSettingsOpen(true)}>
+            Database settings
+          </Button>
+        </ScreenMessage>
+        {settingsDialog}
+      </>
+    )
+  }
+
   if (booting && projects.length === 0 && !bootError) {
     return (
-      <ScreenMessage title="Opening your projects">
-        Rungbook is reading the database on this computer.
-      </ScreenMessage>
+      <>
+        <ScreenMessage title="Opening your projects">
+          Rungbook is contacting the database server.
+        </ScreenMessage>
+        {settingsDialog}
+      </>
     )
   }
 
   if (bootError && projects.length === 0) {
     return (
-      <ScreenMessage title="Could not open Rungbook">
-        {bootError}
-        <Button
-          className="mt-4"
-          onClick={() => {
-            setBootError(null)
-            setBooting(true)
-            refresh()
-          }}
-        >
-          Try again
-        </Button>
-      </ScreenMessage>
+      <>
+        <ScreenMessage title="Could not open the database">
+          {bootError}
+          <div className="mt-4 flex gap-2">
+            <Button
+              onClick={() => {
+                setBootError(null)
+                setBooting(true)
+                refresh()
+              }}
+            >
+              Try again
+            </Button>
+            <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+              Database settings
+            </Button>
+          </div>
+        </ScreenMessage>
+        {settingsDialog}
+      </>
     )
   }
 
@@ -394,15 +497,19 @@ function Tracker({ api }: { api: RungbookApi }) {
           <Button
             variant="ghost"
             className="w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            onClick={() =>
-              void unwrap(api.showDataFile()).catch((error: unknown) =>
-                setBanner(messageOf(error))
-              )
-            }
+            onClick={() => setSettingsOpen(true)}
           >
-            <FolderOpen />
-            Saved on this computer
+            <Database />
+            Database
           </Button>
+          <p
+            className="px-2.5 text-xs leading-relaxed text-sidebar-foreground/60"
+            title={connection.serverUrl}
+          >
+            {connection.hosting && connection.serverRunning
+              ? "Hosting for other computers"
+              : connection.serverUrl.replace(/^https?:\/\//, "")}
+          </p>
         </div>
       </aside>
 
@@ -797,6 +904,8 @@ function Tracker({ api }: { api: RungbookApi }) {
           onDelete={removeIssue}
         />
       ) : null}
+
+      {settingsDialog}
 
       <AlertDialog
         open={deleteProjectId !== null}

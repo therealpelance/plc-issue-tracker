@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { Database, Pencil, Plus, Trash2 } from "lucide-react"
+import { ChevronRight, Database, Pencil, Plus, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { DatabaseDialog } from "@/components/database-dialog"
 import { LadderMark } from "@/components/ladder-mark"
@@ -107,6 +107,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [routineFilter, setRoutineFilter] = useState("all")
   const [sortKey, setSortKey] = useState<IssueSort>("recent")
   const [sortAscending, setSortAscending] = useState(false)
+  const [resolvedOpen, setResolvedOpen] = useState(true)
   const [nameRequest, setNameRequest] = useState<NameRequest | null>(null)
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
   const [deleteFolder, setDeleteFolder] = useState<Folder | null>(null)
@@ -268,8 +269,22 @@ function Tracker({ api }: { api: IssueHubApi }) {
     })
   }, [issues, programFilter, query, routineFilter, statusFilter, typeFilter])
 
-  const visibleIssues = useMemo(
-    () => sortIssues(filtered, sortKey, sortAscending),
+  const openIssues = useMemo(
+    () =>
+      sortIssues(
+        filtered.filter((issue) => issue.status === "open"),
+        sortKey,
+        sortAscending
+      ),
+    [filtered, sortAscending, sortKey]
+  )
+  const resolvedIssues = useMemo(
+    () =>
+      sortIssues(
+        filtered.filter((issue) => issue.status === "resolved"),
+        sortKey,
+        sortAscending
+      ),
     [filtered, sortAscending, sortKey]
   )
 
@@ -346,11 +361,14 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setPendingStatusId(issue.id)
     setBanner(null)
     try {
-      await unwrap(
+      const updated = await unwrap(
         api.setIssueStatus(
           issue.id,
           issue.status === "open" ? "resolved" : "open"
         )
+      )
+      setIssues((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item))
       )
       refresh()
     } catch (error) {
@@ -674,7 +692,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
                         ? "bg-card text-foreground shadow-sm"
                         : "text-muted-foreground"
                     )}
-                    onClick={() => setStatusFilter(value)}
+                    onClick={() => {
+                      setStatusFilter(value)
+                      if (value === "resolved") setResolvedOpen(true)
+                    }}
                   >
                     {label}
                   </button>
@@ -735,7 +756,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col">
               {loadedProjectId !== project.id ? (
                 <p className="px-5 py-8 text-sm text-muted-foreground">
                   Loading issues…
@@ -771,118 +792,83 @@ function Tracker({ api }: { api: IssueHubApi }) {
                   No issues match these filters.
                 </p>
               ) : (
-                <ul>
-                  {visibleIssues.map((issue) => (
-                    <li
-                      key={issue.id}
-                      className="flex items-start gap-3 border-b px-5 py-3"
+                <>
+                  {statusFilter !== "resolved" ? (
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                      {openIssues.length === 0 ? (
+                        <p className="px-5 py-8 text-sm text-muted-foreground">
+                          {issues.some((issue) => issue.status === "open")
+                            ? "No open issues match these filters."
+                            : "No open issues."}
+                        </p>
+                      ) : (
+                        <ul>
+                          {openIssues.map((issue) => (
+                            <IssueRow
+                              key={issue.id}
+                              issue={issue}
+                              currentUser={currentUser}
+                              pendingClaimId={pendingClaimId}
+                              pendingStatusId={pendingStatusId}
+                              onEdit={() => openEdit(issue)}
+                              onClaim={() => void toggleClaim(issue)}
+                              onToggleStatus={() => void toggleStatus(issue)}
+                            />
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : null}
+                  {statusFilter !== "open" && resolvedIssues.length > 0 ? (
+                    <section
+                      className={cn(
+                        "flex min-h-0 flex-col border-t bg-muted/40",
+                        statusFilter === "resolved" && "flex-1"
+                      )}
                     >
-                      <div className="flex w-28 shrink-0 flex-col items-start gap-1 pt-0.5">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "max-w-full",
-                            typeBadgeClass(issue.typeId)
-                          )}
-                        >
-                          {issue.typeName ?? "Type"}
-                        </Badge>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "max-w-full",
-                            priorityBadgeClass(issue.priority)
-                          )}
-                        >
-                          {priorityLabel(issue.priority)}
-                        </Badge>
-                      </div>
                       <button
                         type="button"
-                        className="min-w-0 flex-1 text-left"
-                        onClick={() => openEdit(issue)}
+                        className="flex w-full shrink-0 items-center gap-2 px-5 py-2.5 text-left text-sm font-medium"
+                        aria-expanded={resolvedOpen}
+                        onClick={() => setResolvedOpen((current) => !current)}
                       >
-                        <div className="flex items-baseline justify-between gap-3">
-                          <span
-                            className={cn(
-                              "truncate font-medium",
-                              issue.status === "resolved" &&
-                                "text-muted-foreground"
-                            )}
-                          >
-                            {issue.name}
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 font-mono text-sm",
-                              issue.rung ? "text-rung" : "text-muted-foreground"
-                            )}
-                          >
-                            {issue.rung ? `Rung ${issue.rung}` : "—"}
-                          </span>
-                        </div>
-                        <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
-                          {issue.programName ?? "—"} ·{" "}
-                          {issue.routineName ?? "—"}
-                        </div>
-                        {issue.description ? (
-                          <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
-                            {issue.description}
-                          </p>
-                        ) : null}
+                        <ChevronRight
+                          className={cn(
+                            "size-4 text-muted-foreground transition-transform",
+                            resolvedOpen && "rotate-90"
+                          )}
+                        />
+                        Resolved
+                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                          {resolvedIssues.length}
+                        </span>
                       </button>
-                      <div className="flex w-56 shrink-0 flex-col items-end gap-1 text-right">
-                        <span className="text-xs text-muted-foreground">
-                          {formatDate(issue.updatedAt)}
-                        </span>
-                        {issue.dueDate ? (
-                          <span className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
-                            <span>Due {formatDueDate(issue.dueDate)}</span>
-                            <DueAttentionBadge
-                              attention={dueAttention(
-                                issue.dueDate,
-                                issue.status
-                              )}
+                      {resolvedOpen ? (
+                        <ul
+                          className={cn(
+                            "overflow-y-auto",
+                            statusFilter === "resolved"
+                              ? "min-h-0 flex-1"
+                              : "max-h-80"
+                          )}
+                        >
+                          {resolvedIssues.map((issue) => (
+                            <IssueRow
+                              key={issue.id}
+                              issue={issue}
+                              currentUser={currentUser}
+                              pendingClaimId={pendingClaimId}
+                              pendingStatusId={pendingStatusId}
+                              onEdit={() => openEdit(issue)}
+                              onClaim={() => void toggleClaim(issue)}
+                              onToggleStatus={() => void toggleStatus(issue)}
                             />
-                          </span>
-                        ) : null}
-                        <span className="text-xs leading-snug">
-                          {issue.claimedBy
-                            ? `Claimed by ${accountName(issue.claimedBy)}`
-                            : "Unclaimed"}
-                        </span>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            pendingClaimId === issue.id || currentUser === null
-                          }
-                          onClick={() => void toggleClaim(issue)}
-                        >
-                          {issue.claimedBy &&
-                          accountName(issue.claimedBy) === currentUser
-                            ? "Release"
-                            : "Claim"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={pendingStatusId === issue.id}
-                          onClick={() => void toggleStatus(issue)}
-                        >
-                          {issue.status === "open" ? "Resolve" : "Reopen"}
-                        </Button>
-                        {issue.status === "resolved" && issue.resolvedBy ? (
-                          <span className="text-xs leading-snug text-muted-foreground">
-                            Resolved by {accountName(issue.resolvedBy)}
-                          </span>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </section>
+                  ) : null}
+                </>
               )}
             </div>
           </>
@@ -1120,6 +1106,114 @@ function FilterSelect({
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+function IssueRow({
+  issue,
+  currentUser,
+  pendingClaimId,
+  pendingStatusId,
+  onEdit,
+  onClaim,
+  onToggleStatus,
+}: {
+  issue: Issue
+  currentUser: string | null
+  pendingClaimId: string | null
+  pendingStatusId: string | null
+  onEdit: () => void
+  onClaim: () => void
+  onToggleStatus: () => void
+}) {
+  return (
+    <li className="flex items-start gap-3 border-b bg-background px-5 py-3">
+      <div className="flex w-28 shrink-0 flex-col items-start gap-1 pt-0.5">
+        <Badge
+          variant="outline"
+          className={cn("max-w-full", typeBadgeClass(issue.typeId))}
+        >
+          {issue.typeName ?? "Type"}
+        </Badge>
+        <Badge
+          variant="outline"
+          className={cn("max-w-full", priorityBadgeClass(issue.priority))}
+        >
+          {priorityLabel(issue.priority)}
+        </Badge>
+      </div>
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={onEdit}>
+        <div className="flex items-baseline justify-between gap-3">
+          <span
+            className={cn(
+              "truncate font-medium",
+              issue.status === "resolved" && "text-muted-foreground"
+            )}
+          >
+            {issue.name}
+          </span>
+          <span
+            className={cn(
+              "shrink-0 font-mono text-sm",
+              issue.rung ? "text-rung" : "text-muted-foreground"
+            )}
+          >
+            {issue.rung ? `Rung ${issue.rung}` : "—"}
+          </span>
+        </div>
+        <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
+          {issue.programName ?? "—"} · {issue.routineName ?? "—"}
+        </div>
+        {issue.description ? (
+          <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
+            {issue.description}
+          </p>
+        ) : null}
+      </button>
+      <div className="flex w-56 shrink-0 flex-col items-end gap-1 text-right">
+        <span className="text-xs text-muted-foreground">
+          {formatDate(issue.updatedAt)}
+        </span>
+        {issue.dueDate ? (
+          <span className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+            <span>Due {formatDueDate(issue.dueDate)}</span>
+            <DueAttentionBadge
+              attention={dueAttention(issue.dueDate, issue.status)}
+            />
+          </span>
+        ) : null}
+        <span className="text-xs leading-snug">
+          {issue.claimedBy
+            ? `Claimed by ${accountName(issue.claimedBy)}`
+            : "Unclaimed"}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pendingClaimId === issue.id || currentUser === null}
+          onClick={onClaim}
+        >
+          {issue.claimedBy && accountName(issue.claimedBy) === currentUser
+            ? "Release"
+            : "Claim"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pendingStatusId === issue.id}
+          onClick={onToggleStatus}
+        >
+          {issue.status === "open" ? "Resolve" : "Reopen"}
+        </Button>
+        {issue.status === "resolved" && issue.resolvedBy ? (
+          <span className="text-xs leading-snug text-muted-foreground">
+            Resolved by {accountName(issue.resolvedBy)}
+          </span>
+        ) : null}
+      </div>
+    </li>
   )
 }
 

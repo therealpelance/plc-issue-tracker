@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { ChevronRight, Database, Palette, Pencil, Plus, Trash2 } from "lucide-react"
+import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
@@ -575,9 +575,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
         <div className="space-y-1 p-3">
           <Button
             variant="ghost"
-            className="w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className="w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={() => setTypesOpen(true)}
           >
+            <Tags />
             Issue types
           </Button>
           <Button

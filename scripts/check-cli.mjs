@@ -1,0 +1,132 @@
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test from "node:test"
+import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
+
+const require = createRequire(import.meta.url)
+const db = require("../electron/db.cjs")
+const root = fileURLToPath(new URL("..", import.meta.url))
+const cli = join(root, "cli", "issuehub.mjs")
+
+function run(args) {
+  return spawnSync(
+    process.execPath,
+    ["--experimental-sqlite", "--disable-warning=ExperimentalWarning", cli, ...args],
+    { cwd: root, encoding: "utf8" }
+  )
+}
+
+test("the cli adds a project, its program and routine, and an issue", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-cli-"))
+  const file = join(dir, "issuehub.sqlite")
+  try {
+    const help = run(["--help"])
+    assert.equal(help.status, 0)
+    assert.match(help.stdout, /add project/)
+
+    const missing = run(["add", "project", "Line 3"])
+    assert.equal(missing.status, 1)
+    assert.match(missing.stderr, /--database/)
+
+    const project = run(["--database", file, "add", "project", "Line 3 Packer"])
+    assert.equal(project.status, 0, project.stderr)
+    assert.match(project.stdout, /Added project "Line 3 Packer"/)
+
+    const program = run([
+      "--database",
+      file,
+      "add",
+      "program",
+      "--project",
+      "line 3 packer",
+      "MainProgram",
+    ])
+    assert.equal(program.status, 0, program.stderr)
+    assert.match(program.stdout, /Added program "MainProgram"/)
+
+    const routine = run([
+      "--database",
+      file,
+      "add",
+      "routine",
+      "--project",
+      "Line 3 Packer",
+      "AutoCycle",
+    ])
+    assert.equal(routine.status, 0, routine.stderr)
+
+    const duplicate = run([
+      "--database",
+      file,
+      "add",
+      "program",
+      "--project",
+      "Line 3 Packer",
+      "mainprogram",
+    ])
+    assert.equal(duplicate.status, 1)
+    assert.match(duplicate.stderr, /already on this project/)
+
+    const issue = run([
+      "--database",
+      file,
+      "add",
+      "issue",
+      "--project",
+      "Line 3 Packer",
+      "--name",
+      "Conveyor will not restart",
+      "--description",
+      "After an e-stop, rung never seals in.",
+      "--program",
+      "MainProgram",
+      "--routine",
+      "AutoCycle",
+      "--rung",
+      "14",
+      "--type",
+      "bug",
+      "--priority",
+      "High",
+      "--due",
+      "12/09/2026",
+    ])
+    assert.equal(issue.status, 0, issue.stderr)
+    assert.match(issue.stdout, /Added issue "Conveyor will not restart"/)
+
+    const unknown = run([
+      "--database",
+      file,
+      "add",
+      "issue",
+      "--project",
+      "Line 3 Packer",
+      "--name",
+      "Missing program",
+      "--program",
+      "NotThere",
+    ])
+    assert.equal(unknown.status, 1)
+    assert.match(unknown.stderr, /No program named "NotThere"/)
+
+    db.openDatabase(file)
+    const saved = db.listProjects().find((item) => item.name === "Line 3 Packer")
+    const issues = db.listIssues(saved.id)
+    assert.equal(issues.length, 1)
+    assert.equal(issues[0].programName, "MainProgram")
+    assert.equal(issues[0].routineName, "AutoCycle")
+    assert.equal(issues[0].rung, "14")
+    assert.equal(issues[0].typeName, "Bug")
+    assert.equal(issues[0].priority, "high")
+    assert.equal(issues[0].dueDate, "2026-12-09")
+    assert.equal(issues[0].status, "open")
+    db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -10,7 +10,8 @@
     "build": "tsc -b && vite build",
     "start": "electron .",
     "dist": "npm run build && electron-builder",
-    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-shared.mjs",
+    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-shared.mjs scripts/check-cli.mjs",
+    "issuehub": "node --experimental-sqlite --disable-warning=ExperimentalWarning cli/issuehub.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit"
@@ -45,6 +46,9 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8",
     "vite": "^8"
+  },
+  "bin": {
+    "issuehub": "cli/issuehub.mjs"
   },
   "build": {
     "appId": "com.issuehub.desktop",

@@ -31,32 +31,51 @@ class AppError extends Error {
 let database = null
 let dataFilePath = ""
 
+function journalMode(db) {
+  const row = db.prepare("PRAGMA journal_mode = DELETE").get()
+  if (!row || typeof row !== "object") return ""
+  if (typeof row.journal_mode === "string") return row.journal_mode
+  const value = Object.values(row)[0]
+  return typeof value === "string" ? value : ""
+}
+
 function openDatabase(file) {
-  if (database) {
-    database.close()
-    database = null
-  }
   const next = new DatabaseSync(file)
   try {
     next.exec("PRAGMA foreign_keys = ON")
-    next.exec("PRAGMA busy_timeout = 3000")
+    next.exec("PRAGMA busy_timeout = 10000")
     if (file !== ":memory:") {
-      next.exec("PRAGMA journal_mode = WAL")
+      // Rollback journal mode can live on a shared network folder. WAL mode
+      // cannot: it depends on local shared memory.
+      const mode = journalMode(next)
+      if (mode !== "delete") {
+        throw new AppError(
+          "Could not open that database for shared use. Close anything else using the file and try again."
+        )
+      }
+      next.exec("PRAGMA synchronous = FULL")
+      next.exec("PRAGMA temp_store = MEMORY")
     }
     migrate(next)
-    database = next
-    dataFilePath = file
-    seedTypes()
-    return next
   } catch (error) {
     try {
       next.close()
     } catch {
       // The handle may already be closed.
     }
-    database = null
     throw error
   }
+  if (database) {
+    try {
+      database.close()
+    } catch {
+      // The previous file is already closed.
+    }
+  }
+  database = next
+  dataFilePath = file
+  seedTypes()
+  return next
 }
 
 function closeDatabase() {
@@ -151,7 +170,7 @@ function withTransaction(fn) {
 }
 
 function requireDb() {
-  if (!database) throw new AppError("The local database is not open.")
+  if (!database) throw new AppError("The database is not open. Choose the database file in Database settings.")
   return database
 }
 

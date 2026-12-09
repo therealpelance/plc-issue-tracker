@@ -69,8 +69,7 @@ function DesktopOnly() {
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Start it with <span className="font-mono">npm run dev</span>, or
           install a build from <span className="font-mono">npm run dist</span>.
-          The app talks to a Rungbook database server. It does not open the
-          database file itself.
+          Each computer opens the same database file in a shared folder.
         </p>
       </div>
     </main>
@@ -112,12 +111,13 @@ function Tracker({ api }: { api: RungbookApi }) {
 
   useEffect(() => {
     let cancelled = false
-    void unwrap(api.getConnection()).then((next) => {
+    void unwrap(api.getDatabase()).then((next) => {
       if (cancelled) return
       setConnection(next)
-      if (!next.serverUrl) {
+      if (!next.databasePath || next.error) {
         setBooting(false)
-        setSettingsOpen(true)
+        if (!next.databasePath) setSettingsOpen(true)
+        if (next.error) setBootError(next.error)
       }
     })
     return () => {
@@ -128,7 +128,7 @@ function Tracker({ api }: { api: RungbookApi }) {
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
 
   useEffect(() => {
-    if (!connection?.serverUrl) return
+    if (!connection?.databasePath || connection.error) return
     const tick = () => {
       if (document.hidden) return
       setDetailVersion((current) => current + 1)
@@ -139,10 +139,10 @@ function Tracker({ api }: { api: RungbookApi }) {
       window.clearInterval(timer)
       window.removeEventListener("focus", tick)
     }
-  }, [connection?.serverUrl])
+  }, [connection?.databasePath, connection?.error])
 
   useEffect(() => {
-    if (!connection?.serverUrl) return
+    if (!connection?.databasePath || connection.error) return
     let cancelled = false
     void unwrap(api.listProjects())
       .then(async (nextProjects) => {
@@ -173,7 +173,7 @@ function Tracker({ api }: { api: RungbookApi }) {
     return () => {
       cancelled = true
     }
-  }, [api, connection?.serverUrl, detailVersion])
+  }, [api, connection?.databasePath, connection?.error, detailVersion])
 
   useEffect(() => {
     if (!projectId) return
@@ -330,9 +330,9 @@ function Tracker({ api }: { api: RungbookApi }) {
     refresh()
   }
 
-  function applyConnection(next: DatabaseSettings, close = false) {
+  function applyConnection(next: DatabaseSettings) {
     setConnection(next)
-    if (close) setSettingsOpen(false)
+    setSettingsOpen(false)
     setBanner(null)
     setBootError(null)
     setProjects([])
@@ -342,8 +342,9 @@ function Tracker({ api }: { api: RungbookApi }) {
     setIssues([])
     setLoadedProjectId(null)
     loadedOnce.current = false
-    if (!next.serverUrl) {
+    if (!next.databasePath || next.error) {
       setBooting(false)
+      if (next.error) setBootError(next.error)
       return
     }
     setBooting(true)
@@ -357,7 +358,7 @@ function Tracker({ api }: { api: RungbookApi }) {
         open
         settings={connection}
         onOpenChange={setSettingsOpen}
-        onApply={(next, close) => applyConnection(next, close)}
+        onApply={applyConnection}
       />
     ) : null
 
@@ -369,14 +370,13 @@ function Tracker({ api }: { api: RungbookApi }) {
     )
   }
 
-  if (!connection.serverUrl) {
+  if (!connection.databasePath) {
     return (
       <>
         <ScreenMessage title="Choose a database">
-          Rungbook keeps the issues in one database on a server. Host that
-          database on this computer, or enter the address of a database that is
-          already running. Other computers with Rungbook installed can use the
-          same address.
+          Put the database file in a shared folder on the company server, then
+          enter that path here. Every installed copy opens that same file, and
+          it stays available when no other computer is running Rungbook.
           <Button className="mt-4" onClick={() => setSettingsOpen(true)}>
             Database settings
           </Button>
@@ -390,7 +390,7 @@ function Tracker({ api }: { api: RungbookApi }) {
     return (
       <>
         <ScreenMessage title="Opening your projects">
-          Rungbook is contacting the database server.
+          Rungbook is opening the shared database.
         </ScreenMessage>
         {settingsDialog}
       </>
@@ -504,11 +504,9 @@ function Tracker({ api }: { api: RungbookApi }) {
           </Button>
           <p
             className="px-2.5 text-xs leading-relaxed text-sidebar-foreground/60"
-            title={connection.serverUrl}
+            title={connection.databasePath}
           >
-            {connection.hosting && connection.serverRunning
-              ? "Hosting for other computers"
-              : connection.serverUrl.replace(/^https?:\/\//, "")}
+            <span className="block truncate">{connection.databasePath}</span>
           </p>
         </div>
       </aside>

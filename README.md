@@ -1,12 +1,12 @@
 # Rungbook
 
-Rungbook is an issue tracker for PLC logic. The database runs on one computer. Everyone else installs the same app and points it at that database, so a change on one computer shows up on the others.
+Rungbook is an issue tracker for PLC logic. The database is one file in a shared folder on the company server. Every computer with Rungbook installed opens that file. Nobody has to leave the app running for the others to use it.
 
-Projects, issues, programs, and routines live in a SQLite file that only the database server opens. Each project starts with empty program and routine lists. Names you add are available on every issue in that project, and only that project. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
+Projects, issues, programs, and routines live in that file. Each project starts with empty program and routine lists. Names you add are available on every issue in that project, and only that project. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
 
 ## Install it
 
-Install the same build on every computer that should use the tracker, including the computer that will hold the database.
+Install the same build on every computer.
 
 ```bash
 npm install
@@ -21,26 +21,19 @@ The installer is written to `release/`.
 
 Build on the operating system you are installing for. Share that installer. People do not need Node.js to run the installed app.
 
-## Share one database
+## Use one shared database
 
-On the computer that should keep the data:
+1. On the company server, create a shared folder that everyone can read and write. The folder also has to allow new files next to the database, because SQLite keeps a short-lived journal file there while someone saves.
+2. On each computer, open Rungbook and choose **Database** in the sidebar, or File → Database settings.
+3. Enter the full path to the database file and select **Save and open**.
 
-1. Open Rungbook.
-2. Choose **Database** in the sidebar, or File → Database settings.
-3. Under **Host the database on this computer**, choose where to save the database file and select **Start hosting**.
-4. Copy the address it shows, such as `http://172.16.4.20:47421`.
+Use the same file on every computer. The first person to open a new path creates it.
 
-On every other computer:
+- Windows: `\\fileserver\plc\rungbook.sqlite`
+- Mac: `/Volumes/plc/rungbook.sqlite`
+- Linux: `/mnt/plc/rungbook.sqlite`
 
-1. Install and open Rungbook.
-2. Open **Database** settings.
-3. Enter that address under **Connect to a database server** and select **Save and connect**.
-
-If you set an access key while hosting, enter the same key on the other computers. Leave the key blank when anyone on the network who has the app should be able to edit.
-
-Hosting keeps running after you close the window, so other people can still reach the database. Use **Stop hosting** in Database settings when you want it to stop. Allow the port through the computer's firewall if the other computers cannot connect.
-
-The database file should stay on the computer that hosts it. Do not put that file on a shared network folder. Two programs writing one SQLite file across a network can damage it. Other computers talk to the server instead.
+Map or mount the shared folder on each computer before opening Rungbook. The share needs normal file locking, which a Windows file share provides. The list refreshes while Rungbook is open, so changes from other people show up.
 
 ## Run it while developing
 
@@ -51,15 +44,7 @@ npm install
 npm run dev
 ```
 
-That opens the Rungbook window. Use Database settings to host a file or to connect to a server.
-
-To run only the database, without the window:
-
-```bash
-npm run server -- --data /path/to/rungbook.sqlite --port 47421
-```
-
-Set `RUNGBOOK_TOKEN` in the environment before that command when clients must send an access key. An installed app can do the same job with `Rungbook --server --data /path/to/rungbook.sqlite --port 47421`.
+That opens the Rungbook window. Use Database settings to point it at a database file.
 
 ## Checks
 

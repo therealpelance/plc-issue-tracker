@@ -46,29 +46,14 @@ export type IssueInput = {
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
 export type DatabaseSettings = {
-  serverUrl: string
-  token: string
-  hosting: boolean
-  serverRunning: boolean
-  hostToken: string
-  dataFile: string
-  port: number
-  shareUrls: string[]
+  databasePath: string
+  error: string | null
 }
 
 export type RungbookApi = {
-  getConnection: () => Promise<ApiResult<DatabaseSettings>>
-  saveConnection: (
-    serverUrl: string,
-    token: string
-  ) => Promise<ApiResult<DatabaseSettings>>
+  getDatabase: () => Promise<ApiResult<DatabaseSettings>>
+  saveDatabase: (databasePath: string) => Promise<ApiResult<DatabaseSettings>>
   chooseDatabaseFile: () => Promise<ApiResult<string | null>>
-  startHosting: (
-    dataFile: string,
-    port: number,
-    token: string
-  ) => Promise<ApiResult<DatabaseSettings>>
-  stopHosting: () => Promise<ApiResult<DatabaseSettings>>
   showDatabaseFile: () => Promise<ApiResult<null>>
   copyText: (text: string) => Promise<ApiResult<null>>
   onOpenSettings: (callback: () => void) => () => void

@@ -2,16 +2,15 @@
   "name": "rungbook",
   "private": true,
   "version": "1.0.0",
-    "description": "Desktop client for a shared PLC issue database.",
+    "description": "Desktop issue tracker for a shared PLC logic database.",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc -b && vite build",
     "start": "electron .",
-    "server": "node --experimental-sqlite electron/server.cjs",
     "dist": "npm run build && electron-builder",
-    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-server.mjs",
+    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-shared.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit"
@@ -58,16 +57,6 @@
       "electron/**/*",
       "build/icon.png",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "electron/server.cjs",
-        "to": "server/server.cjs"
-      },
-      {
-        "from": "electron/db.cjs",
-        "to": "server/db.cjs"
-      }
     ],
     "linux": {
       "target": ["deb", "AppImage"],

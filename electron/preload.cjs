@@ -5,13 +5,9 @@ function invoke(channel, payload) {
 }
 
 contextBridge.exposeInMainWorld("rungbook", {
-  getConnection: () => invoke("settings:get"),
-  saveConnection: (serverUrl, token) =>
-    invoke("settings:save", { serverUrl, token }),
+  getDatabase: () => invoke("settings:get"),
+  saveDatabase: (databasePath) => invoke("settings:save", { databasePath }),
   chooseDatabaseFile: () => invoke("settings:chooseFile"),
-  startHosting: (dataFile, port, token) =>
-    invoke("settings:startHost", { dataFile, port, token }),
-  stopHosting: () => invoke("settings:stopHost"),
   showDatabaseFile: () => invoke("settings:showFile"),
   copyText: (text) => invoke("settings:copy", { text }),
   onOpenSettings: (callback) => {

@@ -10,8 +10,7 @@ const {
 } = require("electron")
 const fs = require("node:fs")
 const path = require("node:path")
-const client = require("./client.cjs")
-const host = require("./host.cjs")
+const db = require("./db.cjs")
 const settingsStore = require("./settings.cjs")
 
 const DEV_URL = "http://127.0.0.1:47321"
@@ -20,50 +19,18 @@ app.setName("Rungbook")
 const userDir = path.join(app.getPath("appData"), "Rungbook")
 app.setPath("userData", userDir)
 
-const serverMode = process.argv.includes("--server")
 const devUrl = process.env.VITE_DEV_SERVER_URL === DEV_URL ? DEV_URL : ""
 let mainWindow = null
-let settings = settingsStore.loadSettings(
-  userDir,
-  path.join(userDir, "rungbook.sqlite")
-)
-const gotLock = serverMode ? false : app.requestSingleInstanceLock()
+let settings = settingsStore.loadSettings(userDir)
+let openError = null
 
-if (!serverMode && !gotLock) app.quit()
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
 
-function serverScriptPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, "server", "server.cjs")
-  }
-  return path.join(__dirname, "server.cjs")
-}
-
-function localUrl(port) {
-  return `http://127.0.0.1:${port}`
-}
-
-async function serverIsRunning() {
-  if (!settings.host.enabled) return false
-  const health = await host.readHealth(settings.host.port)
-  return Boolean(
-    health &&
-      health.name === "Rungbook" &&
-      health.dataFile &&
-      path.resolve(health.dataFile) === path.resolve(settings.host.dataFile)
-  )
-}
-
-async function status() {
-  const running = await serverIsRunning()
+function status() {
   return {
-    serverUrl: settings.serverUrl,
-    token: settings.token,
-    hosting: settings.host.enabled,
-    serverRunning: running,
-    hostToken: settings.host.token,
-    dataFile: settings.host.dataFile,
-    port: settings.host.port,
-    shareUrls: running ? host.shareUrls(settings.host.port) : [],
+    databasePath: settings.databasePath,
+    error: openError,
   }
 }
 
@@ -71,198 +38,156 @@ function remember() {
   settingsStore.saveSettings(userDir, settings)
 }
 
-async function callDatabase(method, pathname, body) {
-  if (!settings.serverUrl) {
-    return {
-      ok: false,
-      error: "Choose a database server in Database settings.",
-    }
+function openFailure(error) {
+  const text = error instanceof Error ? error.message : ""
+  if (error instanceof db.AppError) return error.message
+  if (/unable to open database file|SQLITE_CANTOPEN/i.test(text)) {
+    return "Could not open that database file. Connect the shared folder and make sure you can create files there."
   }
-  return client.request(settings.serverUrl, settings.token, method, pathname, body)
+  if (/database is locked|SQLITE_BUSY/i.test(text)) {
+    return "The database is busy. Wait a moment and try again."
+  }
+  return "Could not open that database file."
+}
+
+function openConfiguredDatabase() {
+  openError = null
+  if (!settings.databasePath) return
+  const folder = path.dirname(settings.databasePath)
+  if (!fs.existsSync(folder)) {
+    openError =
+      "The shared folder was not found. Connect it, then open Database settings and try again."
+    return
+  }
+  try {
+    db.openDatabase(settings.databasePath)
+  } catch (error) {
+    console.error(error)
+    openError = openFailure(error)
+  }
 }
 
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_event, payload) => {
     try {
-      return await fn(payload ?? {})
+      const data = await fn(payload ?? {})
+      return { ok: true, data }
     } catch (error) {
-      console.error(channel, error)
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : "Something went wrong.",
+      if (error instanceof db.AppError) {
+        return { ok: false, error: error.message }
       }
+      console.error(channel, error)
+      return { ok: false, error: "Something went wrong." }
     }
   })
 }
 
 function payloadOf(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    throw new Error("That request is not valid.")
+    throw new db.AppError("That request is not valid.")
   }
   return payload
 }
 
 function registerHandlers() {
-  handle("settings:get", () => status().then((data) => ({ ok: true, data })))
-  handle("settings:save", async (payload) => {
-    const body = payloadOf(payload)
-    const serverUrl = settingsStore.normalizeServerUrl(body.serverUrl)
-    const token = settingsStore.cleanToken(body.token)
-    if (
-      settings.host.enabled &&
-      serverUrl !== localUrl(settings.host.port)
-    ) {
-      return {
-        ok: false,
-        error: "Stop hosting before connecting to a different database server.",
-      }
+  handle("settings:get", () => status())
+  handle("settings:save", (payload) => {
+    const databasePath = settingsStore.normalizeDatabasePath(
+      payloadOf(payload).databasePath
+    )
+    const folder = path.dirname(databasePath)
+    if (!fs.existsSync(folder)) {
+      throw new db.AppError(
+        "That folder was not found. Connect the shared folder, then try the path again."
+      )
     }
-    const probe = await client.request(serverUrl, token, "GET", "/api/projects")
-    if (!probe.ok) return probe
-    settings.serverUrl = serverUrl
-    settings.token = token
+    try {
+      db.openDatabase(databasePath)
+    } catch (error) {
+      if (error instanceof db.AppError) throw error
+      console.error(error)
+      throw new db.AppError(openFailure(error))
+    }
+    settings = { databasePath }
+    openError = null
     remember()
-    return { ok: true, data: await status() }
+    return status()
   })
   handle("settings:chooseFile", async () => {
     const result = await dialog.showSaveDialog(mainWindow ?? undefined, {
       title: "Rungbook database file",
-      defaultPath: settings.host.dataFile,
+      defaultPath: settings.databasePath || "rungbook.sqlite",
       buttonLabel: "Use this file",
       filters: [{ name: "Rungbook database", extensions: ["sqlite"] }],
     })
-    if (result.canceled || !result.filePath) return { ok: true, data: null }
-    return { ok: true, data: result.filePath }
-  })
-  handle("settings:startHost", async (payload) => {
-    const body = payloadOf(payload)
-    const dataFile = settingsStore.normalizeDataFile(body.dataFile)
-    const port = settingsStore.normalizePort(body.port)
-    const token = settingsStore.cleanToken(body.token)
-    fs.mkdirSync(path.dirname(dataFile), { recursive: true })
-    await host.ensureServer({
-      execPath: process.execPath,
-      script: serverScriptPath(),
-      dataFile,
-      port,
-      token,
-      logFile: path.join(userDir, "server.log"),
-    })
-    settings.host = { enabled: true, dataFile, port, token }
-    settings.serverUrl = localUrl(port)
-    settings.token = token
-    remember()
-    return { ok: true, data: await status() }
-  })
-  handle("settings:stopHost", async () => {
-    const stopped = await host.stopServer(settings.host.port, settings.host.token)
-    if (!stopped && (await serverIsRunning())) {
-      return {
-        ok: false,
-        error: "The database server is still running. Try again in a moment.",
-      }
-    }
-    settings.host.enabled = false
-    if (settings.serverUrl === localUrl(settings.host.port)) {
-      settings.serverUrl = ""
-      settings.token = ""
-    }
-    remember()
-    return { ok: true, data: await status() }
+    if (result.canceled || !result.filePath) return null
+    return result.filePath
   })
   handle("settings:showFile", () => {
-    if (!fs.existsSync(settings.host.dataFile)) {
-      return { ok: false, error: "The database file is not on this computer yet." }
+    if (!settings.databasePath || !fs.existsSync(settings.databasePath)) {
+      throw new db.AppError("The database file is not at that path yet.")
     }
-    shell.showItemInFolder(settings.host.dataFile)
-    return { ok: true, data: null }
+    shell.showItemInFolder(settings.databasePath)
+    return null
   })
   handle("settings:copy", (payload) => {
     const text = payloadOf(payload).text
     if (typeof text !== "string" || !text) {
-      return { ok: false, error: "There is nothing to copy." }
+      throw new db.AppError("There is nothing to copy.")
     }
     clipboard.writeText(text)
-    return { ok: true, data: null }
+    return null
   })
 
-  handle("projects:list", () => callDatabase("GET", "/api/projects"))
-  handle("projects:create", (payload) =>
-    callDatabase("POST", "/api/projects", { name: payloadOf(payload).name })
-  )
+  handle("projects:list", () => db.listProjects())
+  handle("projects:create", (payload) => db.createProject(payloadOf(payload).name))
   handle("projects:rename", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("PATCH", `/api/projects/${body.id}`, { name: body.name })
+    return db.renameProject(body.id, body.name)
   })
-  handle("projects:delete", (payload) =>
-    callDatabase("DELETE", `/api/projects/${payloadOf(payload).id}`)
-  )
+  handle("projects:delete", (payload) => db.deleteProject(payloadOf(payload).id))
 
-  handle("programs:list", (payload) =>
-    callDatabase("GET", `/api/projects/${payloadOf(payload).projectId}/programs`)
-  )
+  handle("programs:list", (payload) => db.listPrograms(payloadOf(payload).projectId))
   handle("programs:create", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("POST", `/api/projects/${body.projectId}/programs`, {
-      name: body.name,
-    })
+    return db.createProgram(body.projectId, body.name)
   })
   handle("programs:rename", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("PATCH", `/api/programs/${body.id}`, { name: body.name })
+    return db.renameProgram(body.id, body.name)
   })
-  handle("programs:delete", (payload) =>
-    callDatabase("DELETE", `/api/programs/${payloadOf(payload).id}`)
-  )
+  handle("programs:delete", (payload) => db.deleteProgram(payloadOf(payload).id))
 
-  handle("routines:list", (payload) =>
-    callDatabase("GET", `/api/projects/${payloadOf(payload).projectId}/routines`)
-  )
+  handle("routines:list", (payload) => db.listRoutines(payloadOf(payload).projectId))
   handle("routines:create", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("POST", `/api/projects/${body.projectId}/routines`, {
-      name: body.name,
-    })
+    return db.createRoutine(body.projectId, body.name)
   })
   handle("routines:rename", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("PATCH", `/api/routines/${body.id}`, { name: body.name })
+    return db.renameRoutine(body.id, body.name)
   })
-  handle("routines:delete", (payload) =>
-    callDatabase("DELETE", `/api/routines/${payloadOf(payload).id}`)
-  )
+  handle("routines:delete", (payload) => db.deleteRoutine(payloadOf(payload).id))
 
-  handle("types:list", () => callDatabase("GET", "/api/types"))
-  handle("types:create", (payload) =>
-    callDatabase("POST", "/api/types", { name: payloadOf(payload).name })
-  )
+  handle("types:list", () => db.listTypes())
+  handle("types:create", (payload) => db.createType(payloadOf(payload).name))
   handle("types:rename", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("PATCH", `/api/types/${body.id}`, { name: body.name })
+    return db.renameType(body.id, body.name)
   })
-  handle("types:delete", (payload) =>
-    callDatabase("DELETE", `/api/types/${payloadOf(payload).id}`)
-  )
+  handle("types:delete", (payload) => db.deleteType(payloadOf(payload).id))
 
-  handle("issues:list", (payload) =>
-    callDatabase("GET", `/api/projects/${payloadOf(payload).projectId}/issues`)
-  )
-  handle("issues:create", (payload) =>
-    callDatabase("POST", "/api/issues", payloadOf(payload))
-  )
+  handle("issues:list", (payload) => db.listIssues(payloadOf(payload).projectId))
+  handle("issues:create", (payload) => db.createIssue(payloadOf(payload)))
   handle("issues:update", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("PATCH", `/api/issues/${body.id}`, body)
+    return db.updateIssue(body.id, body)
   })
   handle("issues:setStatus", (payload) => {
     const body = payloadOf(payload)
-    return callDatabase("POST", `/api/issues/${body.id}/status`, {
-      status: body.status,
-    })
+    return db.setIssueStatus(body.id, body.status)
   })
-  handle("issues:delete", (payload) =>
-    callDatabase("DELETE", `/api/issues/${payloadOf(payload).id}`)
-  )
+  handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
 }
 
 function installMenu() {
@@ -365,27 +290,10 @@ function createWindow() {
   mainWindow = window
 }
 
-async function resumeHost() {
-  if (!settings.host.enabled) return
-  try {
-    await host.ensureServer({
-      execPath: process.execPath,
-      script: serverScriptPath(),
-      dataFile: settings.host.dataFile,
-      port: settings.host.port,
-      token: settings.host.token,
-      logFile: path.join(userDir, "server.log"),
-    })
-    settings.serverUrl = localUrl(settings.host.port)
-    settings.token = settings.host.token
-    remember()
-  } catch (error) {
-    console.error(error)
-  }
-}
-
-function startInterface() {
+function start() {
   fs.mkdirSync(userDir, { recursive: true })
+  openConfiguredDatabase()
+
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
     callback(false)
   })
@@ -396,7 +304,7 @@ function startInterface() {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
           ],
         },
       })
@@ -405,44 +313,17 @@ function startInterface() {
 
   registerHandlers()
   installMenu()
-  void resumeHost().finally(createWindow)
+  createWindow()
 }
 
-function readServerFlag(name) {
-  const index = process.argv.indexOf(name)
-  if (index === -1) return ""
-  return process.argv[index + 1] || ""
-}
-
-async function startServerMode() {
-  const data = readServerFlag("--data") || settings.host.dataFile
-  const portFlag = readServerFlag("--port")
-  const port = portFlag ? settingsStore.normalizePort(portFlag) : settings.host.port
-  const token = process.env.RUNGBOOK_TOKEN || settings.host.token || ""
-  await require("./server.cjs").startServer({
-    data,
-    host: "0.0.0.0",
-    port,
-    token,
-  })
-  console.log(`Rungbook database listening on port ${port}`)
-}
-
-if (serverMode) {
-  app.whenReady().then(() => {
-    startServerMode().catch((error) => {
-      console.error(error instanceof Error ? error.message : error)
-      app.exit(1)
-    })
-  })
-} else if (gotLock) {
+if (gotLock) {
   app.on("second-instance", () => {
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   })
 
-  app.whenReady().then(startInterface)
+  app.whenReady().then(start)
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -450,5 +331,9 @@ if (serverMode) {
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit()
+  })
+
+  app.on("before-quit", () => {
+    db.closeDatabase()
   })
 }

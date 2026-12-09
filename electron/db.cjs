@@ -9,6 +9,7 @@ const LIMITS = {
   description: 10000,
   rung: 32,
   projects: 200,
+  folders: 100,
   optionsPerProject: 300,
   types: 100,
   issuesPerProject: 5000,
@@ -135,6 +136,13 @@ function migrate(db) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS folders (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS issues_project_idx ON issues (project_id, updated_at);
     CREATE INDEX IF NOT EXISTS programs_project_idx ON programs (project_id);
     CREATE INDEX IF NOT EXISTS routines_project_idx ON routines (project_id);
@@ -143,6 +151,7 @@ function migrate(db) {
   ensureColumn(db, "issues", "resolved_by", "TEXT")
   ensureColumn(db, "issues", "priority", "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(db, "issues", "due_date", "TEXT")
+  ensureColumn(db, "projects", "folder_id", "TEXT")
 }
 
 function ensureColumn(db, table, column, definition) {
@@ -322,6 +331,7 @@ function mapProject(row) {
     updatedAt: row.updated_at,
     issueCount: Number(row.issue_count),
     openIssueCount: Number(row.open_issue_count),
+    folderId: row.folder_id ?? null,
   }
 }
 
@@ -333,6 +343,7 @@ function listProjects() {
          p.name,
          p.created_at,
          p.updated_at,
+         p.folder_id,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issue_count
        FROM projects p
@@ -365,6 +376,95 @@ function renameProject(id, name) {
   requireDb()
     .prepare("UPDATE projects SET name = ?, updated_at = ? WHERE id = ?")
     .run(name, now, id)
+  return listProjects().find((project) => project.id === id)
+}
+
+function assertFolder(id) {
+  const row = requireDb().prepare("SELECT id FROM folders WHERE id = ?").get(id)
+  if (!row) throw new AppError("That folder was not found.")
+}
+
+function mapFolder(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function listFolders() {
+  const rows = requireDb()
+    .prepare(
+      `SELECT id, name, created_at, updated_at
+       FROM folders
+       ORDER BY name COLLATE NOCASE`
+    )
+    .all()
+  return rows.map(mapFolder)
+}
+
+function createFolder(name) {
+  name = cleanName(name, "Folder name", LIMITS.projectName)
+  if (countOf("SELECT COUNT(*) AS n FROM folders") >= LIMITS.folders) {
+    throw new AppError("You already have 100 folders.")
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare(
+        "INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)"
+      )
+      .run(id, name, now, now)
+  } catch (error) {
+    throw mapUnique(error, "A folder with that name already exists.")
+  }
+  return listFolders().find((folder) => folder.id === id)
+}
+
+function renameFolder(id, name) {
+  id = requireId(id, "Folder")
+  name = cleanName(name, "Folder name", LIMITS.projectName)
+  assertFolder(id)
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?")
+      .run(name, now, id)
+  } catch (error) {
+    throw mapUnique(error, "A folder with that name already exists.")
+  }
+  return listFolders().find((folder) => folder.id === id)
+}
+
+function deleteFolder(id) {
+  id = requireId(id, "Folder")
+  assertFolder(id)
+  const now = new Date().toISOString()
+  withTransaction(() => {
+    const db = requireDb()
+    db.prepare(
+      "UPDATE projects SET folder_id = NULL, updated_at = ? WHERE folder_id = ?"
+    ).run(now, id)
+    db.prepare("DELETE FROM folders WHERE id = ?").run(id)
+  })
+  return null
+}
+
+function moveProject(id, folderId) {
+  id = requireId(id, "Project")
+  assertProject(id)
+  if (folderId === undefined || folderId === null || folderId === "" || folderId === "none") {
+    folderId = null
+  } else {
+    folderId = requireId(folderId, "Folder")
+    assertFolder(folderId)
+  }
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare("UPDATE projects SET folder_id = ?, updated_at = ? WHERE id = ?")
+    .run(folderId, now, id)
   return listProjects().find((project) => project.id === id)
 }
 
@@ -809,6 +909,11 @@ module.exports = {
   createProject,
   renameProject,
   deleteProject,
+  moveProject,
+  listFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
   listPrograms,
   createProgram,
   renameProgram,

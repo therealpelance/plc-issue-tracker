@@ -167,6 +167,18 @@ function registerHandlers() {
     return db.renameProject(body.id, body.name)
   })
   handle("projects:delete", (payload) => db.deleteProject(payloadOf(payload).id))
+  handle("projects:move", (payload) => {
+    const body = payloadOf(payload)
+    return db.moveProject(body.id, body.folderId)
+  })
+
+  handle("folders:list", () => db.listFolders())
+  handle("folders:create", (payload) => db.createFolder(payloadOf(payload).name))
+  handle("folders:rename", (payload) => {
+    const body = payloadOf(payload)
+    return db.renameFolder(body.id, body.name)
+  })
+  handle("folders:delete", (payload) => db.deleteFolder(payloadOf(payload).id))
 
   handle("programs:list", (payload) => db.listPrograms(payloadOf(payload).projectId))
   handle("programs:create", (payload) => {

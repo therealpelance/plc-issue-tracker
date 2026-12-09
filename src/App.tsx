@@ -11,6 +11,7 @@ import {
   type IssueDraft,
 } from "@/components/issue-dialog"
 import { NameDialog } from "@/components/name-dialog"
+import { ProjectSidebar } from "@/components/project-sidebar"
 import { OptionsDialog } from "@/components/options-dialog"
 import {
   AlertDialog,
@@ -43,6 +44,7 @@ import {
 } from "@/lib/sort-issues"
 import type {
   DatabaseSettings,
+  Folder,
   Issue,
   IssueInput,
   IssueStatus,
@@ -53,7 +55,10 @@ import type {
 
 type StatusFilter = "all" | IssueStatus
 type NameRequest =
-  { mode: "create" } | { mode: "rename"; id: string; initial: string }
+  | { mode: "create" }
+  | { mode: "rename"; id: string; initial: string }
+  | { mode: "create-folder" }
+  | { mode: "rename-folder"; id: string; initial: string }
 
 export default function App() {
   const api = window.issuehub
@@ -79,6 +84,7 @@ function DesktopOnly() {
 
 function Tracker({ api }: { api: IssueHubApi }) {
   const [projects, setProjects] = useState<Project[]>([])
+  const [folders, setFolders] = useState<Folder[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [programs, setPrograms] = useState<NamedOption[]>([])
   const [routines, setRoutines] = useState<NamedOption[]>([])
@@ -98,6 +104,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [sortAscending, setSortAscending] = useState(false)
   const [nameRequest, setNameRequest] = useState<NameRequest | null>(null)
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
+  const [deleteFolder, setDeleteFolder] = useState<Folder | null>(null)
   const [programsOpen, setProgramsOpen] = useState(false)
   const [routinesOpen, setRoutinesOpen] = useState(false)
   const [typesOpen, setTypesOpen] = useState(false)
@@ -161,12 +168,16 @@ function Tracker({ api }: { api: IssueHubApi }) {
   useEffect(() => {
     if (!connection?.databasePath || connection.error) return
     let cancelled = false
-    void unwrap(api.listProjects())
-      .then(async (nextProjects) => {
-        const nextTypes = await unwrap(api.listTypes())
+    void Promise.all([
+      unwrap(api.listProjects()),
+      unwrap(api.listFolders()),
+      unwrap(api.listTypes()),
+    ])
+      .then(([nextProjects, nextFolders, nextTypes]) => {
         if (cancelled) return
         loadedOnce.current = true
         setProjects(nextProjects)
+        setFolders(nextFolders)
         setTypes(nextTypes)
         setProjectId((current) => {
           if (
@@ -352,9 +363,35 @@ function Tracker({ api }: { api: IssueHubApi }) {
       setPrograms([])
       setRoutines([])
       setIssues([])
-    } else {
+    } else if (nameRequest.mode === "rename") {
       await unwrap(api.renameProject(nameRequest.id, name))
+    } else if (nameRequest.mode === "create-folder") {
+      await unwrap(api.createFolder(name))
+    } else {
+      await unwrap(api.renameFolder(nameRequest.id, name))
     }
+    refresh()
+  }
+
+  async function moveProject(id: string, folderId: string | null) {
+    setProjects((current) =>
+      current.map((project) =>
+        project.id === id ? { ...project, folderId } : project
+      )
+    )
+    setBanner(null)
+    try {
+      await unwrap(api.moveProject(id, folderId))
+    } catch (error) {
+      setBanner(messageOf(error))
+    }
+    refresh()
+  }
+
+  async function removeFolder() {
+    if (!deleteFolder) return
+    await unwrap(api.deleteFolder(deleteFolder.id))
+    setDeleteFolder(null)
     refresh()
   }
 
@@ -372,6 +409,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setBanner(null)
     setBootError(null)
     setProjects([])
+    setFolders([])
     setProjectId(null)
     setPrograms([])
     setRoutines([])
@@ -477,55 +515,23 @@ function Tracker({ api }: { api: IssueHubApi }) {
             </div>
           </div>
         </div>
-        <div className="px-3">
-          <Button
-            className="w-full bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
-            onClick={() => setNameRequest({ mode: "create" })}
-          >
-            <Plus />
-            New project
-          </Button>
-        </div>
-        <div className="mt-4 px-4 text-xs font-medium tracking-wide text-sidebar-foreground/60 uppercase">
-          Projects
-        </div>
-        <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {projects.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-sidebar-foreground/70">
-              No projects yet.
-            </p>
-          ) : (
-            <ul className="space-y-0.5">
-              {projects.map((item) => {
-                const selected = item.id === projectId
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left",
-                        selected
-                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                          : "hover:bg-sidebar-accent/70"
-                      )}
-                      onClick={() => selectProject(item.id)}
-                    >
-                      <span className="truncate text-sm font-medium">
-                        {item.name}
-                      </span>
-                      <span
-                        className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
-                        title={`${item.issueCount} ${item.issueCount === 1 ? "issue" : "issues"}, ${item.openIssueCount} open`}
-                      >
-                        {item.issueCount}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
+        <ProjectSidebar
+          projects={projects}
+          folders={folders}
+          projectId={projectId}
+          onSelectProject={selectProject}
+          onCreateProject={() => setNameRequest({ mode: "create" })}
+          onCreateFolder={() => setNameRequest({ mode: "create-folder" })}
+          onRenameFolder={(folder) =>
+            setNameRequest({
+              mode: "rename-folder",
+              id: folder.id,
+              initial: folder.name,
+            })
+          }
+          onDeleteFolder={setDeleteFolder}
+          onMoveProject={(id, folderId) => void moveProject(id, folderId)}
+        />
         <Separator className="bg-sidebar-border" />
         <div className="space-y-1 p-3">
           <Button
@@ -875,19 +881,46 @@ function Tracker({ api }: { api: IssueHubApi }) {
       {nameRequest ? (
         <NameDialog
           key={
-            nameRequest.mode === "rename" ? nameRequest.id : "create-project"
+            nameRequest.mode === "rename" ||
+            nameRequest.mode === "rename-folder"
+              ? nameRequest.id
+              : nameRequest.mode
           }
           title={
-            nameRequest.mode === "create" ? "New project" : "Rename project"
+            nameRequest.mode === "create"
+              ? "New project"
+              : nameRequest.mode === "rename"
+                ? "Rename project"
+                : nameRequest.mode === "create-folder"
+                  ? "New folder"
+                  : "Rename folder"
           }
           description={
             nameRequest.mode === "create"
               ? "Projects keep their own program and routine lists. A new project starts with both lists empty."
-              : "This only changes the project name. Issues stay where they are."
+              : nameRequest.mode === "rename"
+                ? "This only changes the project name. Issues stay where they are."
+                : nameRequest.mode === "create-folder"
+                  ? "Folders group projects in this list. Drag a project onto a folder to put it inside, or drag it back out."
+                  : "Projects in this folder stay inside it."
           }
-          label="Project name"
-          initial={nameRequest.mode === "rename" ? nameRequest.initial : ""}
-          confirmLabel={nameRequest.mode === "create" ? "Create" : "Save"}
+          label={
+            nameRequest.mode === "create" || nameRequest.mode === "rename"
+              ? "Project name"
+              : "Folder name"
+          }
+          initial={
+            nameRequest.mode === "rename" ||
+            nameRequest.mode === "rename-folder"
+              ? nameRequest.initial
+              : ""
+          }
+          confirmLabel={
+            nameRequest.mode === "create" ||
+            nameRequest.mode === "create-folder"
+              ? "Create"
+              : "Save"
+          }
           onOpenChange={(open) => {
             if (!open) setNameRequest(null)
           }}
@@ -983,6 +1016,38 @@ function Tracker({ api }: { api: IssueHubApi }) {
       ) : null}
 
       {settingsDialog}
+
+      <AlertDialog
+        open={deleteFolder !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteFolder(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {deleteFolder?.name ?? "this folder"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Projects in this folder move back to the main list. Their issues
+              stay where they are.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() =>
+                void removeFolder().catch((error: unknown) =>
+                  setBanner(messageOf(error))
+                )
+              }
+            >
+              Delete folder
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={deleteProjectId !== null}

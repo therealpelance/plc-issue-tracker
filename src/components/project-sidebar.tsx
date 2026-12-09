@@ -1,0 +1,330 @@
+import { useState } from "react"
+import type { DragEvent } from "react"
+import {
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  GripVertical,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react"
+import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import type { Folder as ProjectFolder, Project } from "@/lib/types"
+
+const PROJECT_DRAG = "application/x-issuehub-project"
+
+export function ProjectSidebar({
+  projects,
+  folders,
+  projectId,
+  onSelectProject,
+  onCreateProject,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onMoveProject,
+}: {
+  projects: Project[]
+  folders: ProjectFolder[]
+  projectId: string | null
+  onSelectProject: (id: string) => void
+  onCreateProject: () => void
+  onCreateFolder: () => void
+  onRenameFolder: (folder: ProjectFolder) => void
+  onDeleteFolder: (folder: ProjectFolder) => void
+  onMoveProject: (projectId: string, folderId: string | null) => void
+}) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const loose = projects.filter((project) => project.folderId === null)
+
+  function markDrop(target: string) {
+    setDropTarget((current) => (current === target ? current : target))
+  }
+
+  function move(id: string, folderId: string | null) {
+    setDraggingId(null)
+    setDropTarget(null)
+    if (folderId) {
+      setCollapsed((current) => {
+        if (!current.has(folderId)) return current
+        const next = new Set(current)
+        next.delete(folderId)
+        return next
+      })
+    }
+    const project = projects.find((item) => item.id === id)
+    if (!project || project.folderId === folderId) return
+    onMoveProject(id, folderId)
+  }
+
+  return (
+    <>
+      <div className="space-y-2 px-3">
+        <Button
+          className="w-full bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
+          onClick={onCreateProject}
+        >
+          <Plus />
+          New project
+        </Button>
+        <Button
+          variant="ghost"
+          className="w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          onClick={onCreateFolder}
+        >
+          <FolderPlus />
+          New folder
+        </Button>
+      </div>
+      <div className="mt-4 px-4 text-xs font-medium tracking-wide text-sidebar-foreground/60 uppercase">
+        Projects
+      </div>
+      <div className="mt-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
+        {projects.length === 0 && folders.length === 0 ? (
+          <p className="px-2 py-3 text-sm text-sidebar-foreground/70">
+            No projects yet.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            {draggingId ? (
+              <div
+                className={cn(
+                  "rounded-lg border border-dashed px-2.5 py-2 text-xs text-sidebar-foreground/80",
+                  dropTarget === "root"
+                    ? "border-sidebar-primary bg-sidebar-accent text-sidebar-accent-foreground"
+                    : "border-sidebar-border"
+                )}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = "move"
+                  markDrop("root")
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const id = readDrag(event)
+                  if (id) move(id, null)
+                }}
+              >
+                Drop here to move a project out of a folder
+              </div>
+            ) : null}
+            {loose.length > 0 ? (
+              <ul
+                className="space-y-0.5"
+                onDragOver={(event) => {
+                  if (!draggingId) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = "move"
+                  markDrop("root")
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const id = readDrag(event)
+                  if (id) move(id, null)
+                }}
+              >
+                {loose.map((item) => (
+                  <ProjectRow
+                    key={item.id}
+                    project={item}
+                    selected={item.id === projectId}
+                    dragging={item.id === draggingId}
+                    onSelect={() => onSelectProject(item.id)}
+                    onDragStart={() => setDraggingId(item.id)}
+                    onDragEnd={() => {
+                      setDraggingId(null)
+                      setDropTarget(null)
+                    }}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {folders.map((folder) => {
+              const children = projects.filter(
+                (project) => project.folderId === folder.id
+              )
+              const open = !collapsed.has(folder.id)
+              const hot = dropTarget === folder.id
+              return (
+                <div
+                  key={folder.id}
+                  className={cn(
+                    "rounded-lg",
+                    hot && "bg-sidebar-accent ring-1 ring-sidebar-primary"
+                  )}
+                  onDragOver={(event) => {
+                    if (!draggingId) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = "move"
+                    markDrop(folder.id)
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const id = readDrag(event)
+                    if (id) move(id, folder.id)
+                  }}
+                >
+                  <div className="flex items-center gap-0.5 pr-1">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-sidebar-accent/70"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setCollapsed((current) => {
+                          const next = new Set(current)
+                          if (next.has(folder.id)) next.delete(folder.id)
+                          else next.add(folder.id)
+                          return next
+                        })
+                      }
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "size-3.5 shrink-0 text-sidebar-foreground/70 transition-transform",
+                          open && "rotate-90"
+                        )}
+                      />
+                      {open ? (
+                        <FolderOpen className="size-3.5 shrink-0" />
+                      ) : (
+                        <Folder className="size-3.5 shrink-0" />
+                      )}
+                      <span className="truncate text-sm font-medium">
+                        {folder.name}
+                      </span>
+                      <span className="ml-auto font-mono text-xs text-sidebar-foreground/70 tabular-nums">
+                        {children.length}
+                      </span>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                      aria-label={`Rename ${folder.name}`}
+                      onClick={() => onRenameFolder(folder)}
+                    >
+                      <Pencil />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-destructive"
+                      aria-label={`Delete ${folder.name}`}
+                      onClick={() => onDeleteFolder(folder)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                  {open ? (
+                    children.length === 0 ? (
+                      <p className="px-7 py-1.5 text-xs text-sidebar-foreground/60">
+                        Drop a project here
+                      </p>
+                    ) : (
+                      <ul className="space-y-0.5 pb-1">
+                        {children.map((item) => (
+                          <ProjectRow
+                            key={item.id}
+                            project={item}
+                            selected={item.id === projectId}
+                            dragging={item.id === draggingId}
+                            nested
+                            onSelect={() => onSelectProject(item.id)}
+                            onDragStart={() => setDraggingId(item.id)}
+                            onDragEnd={() => {
+                              setDraggingId(null)
+                              setDropTarget(null)
+                            }}
+                          />
+                        ))}
+                      </ul>
+                    )
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+function ProjectRow({
+  project,
+  selected,
+  dragging,
+  nested,
+  onSelect,
+  onDragStart,
+  onDragEnd,
+}: {
+  project: Project
+  selected: boolean
+  dragging: boolean
+  nested?: boolean
+  onSelect: () => void
+  onDragStart: () => void
+  onDragEnd: () => void
+}) {
+  return (
+    <li>
+      <div
+        role="button"
+        tabIndex={0}
+        draggable
+        title="Drag into a folder, or out of one"
+        className={cn(
+          "flex w-full cursor-grab items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left active:cursor-grabbing",
+          nested && "pl-7",
+          selected
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "hover:bg-sidebar-accent/70",
+          dragging && "opacity-50"
+        )}
+        onClick={onSelect}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault()
+            onSelect()
+          }
+        }}
+        onDragStart={(event) => {
+          event.dataTransfer.setData(PROJECT_DRAG, project.id)
+          event.dataTransfer.setData("text/plain", project.id)
+          event.dataTransfer.effectAllowed = "move"
+          onDragStart()
+        }}
+        onDragEnd={onDragEnd}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <GripVertical className="size-3.5 shrink-0 text-sidebar-foreground/50" />
+          <span className="truncate text-sm font-medium">{project.name}</span>
+        </span>
+        <span
+          className="font-mono text-xs text-sidebar-foreground/70 tabular-nums"
+          title={`${project.issueCount} ${project.issueCount === 1 ? "issue" : "issues"}, ${project.openIssueCount} open`}
+        >
+          {project.issueCount}
+        </span>
+      </div>
+    </li>
+  )
+}
+
+function readDrag(event: DragEvent) {
+  return (
+    event.dataTransfer.getData(PROJECT_DRAG) ||
+    event.dataTransfer.getData("text/plain")
+  )
+}

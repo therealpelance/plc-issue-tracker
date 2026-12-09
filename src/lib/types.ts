@@ -5,6 +5,14 @@ export type Project = {
   updatedAt: string
   issueCount: number
   openIssueCount: number
+  folderId: string | null
+}
+
+export type Folder = {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
 }
 
 export type NamedOption = {
@@ -70,6 +78,14 @@ export type IssueHubApi = {
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>
   deleteProject: (id: string) => Promise<ApiResult<null>>
+  moveProject: (
+    id: string,
+    folderId: string | null
+  ) => Promise<ApiResult<Project>>
+  listFolders: () => Promise<ApiResult<Folder[]>>
+  createFolder: (name: string) => Promise<ApiResult<Folder>>
+  renameFolder: (id: string, name: string) => Promise<ApiResult<Folder>>
+  deleteFolder: (id: string) => Promise<ApiResult<null>>
   listPrograms: (projectId: string) => Promise<ApiResult<NamedOption[]>>
   createProgram: (
     projectId: string,

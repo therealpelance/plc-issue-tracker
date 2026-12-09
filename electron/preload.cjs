@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld("issuehub", {
   createProject: (name) => invoke("projects:create", { name }),
   renameProject: (id, name) => invoke("projects:rename", { id, name }),
   deleteProject: (id) => invoke("projects:delete", { id }),
+  moveProject: (id, folderId) => invoke("projects:move", { id, folderId }),
+  listFolders: () => invoke("folders:list"),
+  createFolder: (name) => invoke("folders:create", { name }),
+  renameFolder: (id, name) => invoke("folders:rename", { id, name }),
+  deleteFolder: (id) => invoke("folders:delete", { id }),
   listPrograms: (projectId) => invoke("programs:list", { projectId }),
   createProgram: (projectId, name) =>
     invoke("programs:create", { projectId, name }),

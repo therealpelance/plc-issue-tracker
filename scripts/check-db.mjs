@@ -16,7 +16,10 @@ test("projects keep their own programs and routines, types are global", () => {
       types.map((type) => type.name),
       ["Bug", "New feature", "Change"]
     )
-    assert.equal(types.every((type) => type.builtin), true)
+    assert.equal(
+      types.every((type) => type.builtin),
+      true
+    )
 
     const packer = db.createProject("Line 3 Packer")
     assert.deepEqual(db.listPrograms(packer.id), [])
@@ -159,8 +162,38 @@ test("projects keep their own programs and routines, types are global", () => {
     assert.equal(db.listIssues(filler.id).length, 1)
 
     const odd = db.createProject("Robert'); DROP TABLE issues;--")
-    assert.equal(db.listProjects().some((project) => project.id === odd.id), true)
+    assert.equal(
+      db.listProjects().some((project) => project.id === odd.id),
+      true
+    )
     assert.equal(db.listIssues(filler.id).length, 1)
+  } finally {
+    db.closeDatabase()
+  }
+})
+
+test("folders group projects without deleting them", () => {
+  db.openDatabase(":memory:")
+  try {
+    const line = db.createProject("Line 3")
+    assert.equal(line.folderId, null)
+    const folder = db.createFolder("Packaging")
+    const moved = db.moveProject(line.id, folder.id)
+    assert.equal(moved.folderId, folder.id)
+    assert.equal(
+      db.listProjects().find((project) => project.id === line.id).folderId,
+      folder.id
+    )
+    assert.throws(() => db.createFolder(" packaging "), /already exists/)
+    const outside = db.moveProject(line.id, null)
+    assert.equal(outside.folderId, null)
+    db.moveProject(line.id, folder.id)
+    db.deleteFolder(folder.id)
+    assert.equal(db.listFolders().length, 0)
+    const kept = db.listProjects().find((project) => project.id === line.id)
+    assert.equal(kept.folderId, null)
+    assert.equal(kept.name, "Line 3")
+    assert.throws(() => db.moveProject(line.id, folder.id), /not found/)
   } finally {
     db.closeDatabase()
   }

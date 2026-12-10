@@ -1,6 +1,6 @@
-# One version number on its own line, then a hyphen for each change.
-# IssueHub shows these bullets once, after that version is installed.
-# A newer version belongs above the older ones.
+# A version number is its own line, with or without a leading #.
+# Each change is a hyphen bullet, also with or without a leading #.
+# Any other line that starts with # is a note. Put the newest version first.
 #
 # 1.2.1
 # - Added a "My Claims" section to display only issues you've claimed

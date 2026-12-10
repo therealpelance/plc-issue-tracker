@@ -241,8 +241,10 @@ function parseChangelog(text) {
   let current = null
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.trim()
-    if (!line || line.startsWith("#")) continue
-    const heading = line.match(/^(\d+\.\d+\.\d+)$/)
+    if (!line) continue
+    const content = line.replace(/^#+\s*/, "")
+    if (!content) continue
+    const heading = content.match(/^v?(\d+\.\d+\.\d+)$/i)
     if (heading) {
       const parts = parseVersion(heading[1])
       current = { version: formatVersion(parts), items: [] }
@@ -250,7 +252,12 @@ function parseChangelog(text) {
       continue
     }
     if (!current) continue
-    const item = line.replace(/^[-*]\s+/, "").trim()
+    const bullet = line.startsWith("#") ? content.match(/^[-*]\s+(.+)$/) : null
+    if (line.startsWith("#")) {
+      if (bullet && bullet[1].trim()) current.items.push(bullet[1].trim())
+      continue
+    }
+    const item = content.replace(/^[-*]\s+/, "").trim()
     if (item) current.items.push(item)
   }
   return sections

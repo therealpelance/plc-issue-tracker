@@ -77,6 +77,7 @@ export type UpdateOffer = {
 export type InstalledUpdate = {
   version: string
   previousVersion: string
+  changes: { version: string; items: string[] }[]
 }
 
 export type IssueHubApi = {

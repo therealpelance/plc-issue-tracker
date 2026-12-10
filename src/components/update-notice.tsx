@@ -59,6 +59,22 @@ export function UpdateNotice({
               {installed?.previousVersion}.
             </DialogDescription>
           </DialogHeader>
+          {installed && installed.changes.length > 0 ? (
+            <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+              {installed.changes.map((change) => (
+                <div key={change.version}>
+                  {installed.changes.length > 1 ? (
+                    <p className="mb-1 text-sm font-medium">{change.version}</p>
+                  ) : null}
+                  <ul className="list-disc space-y-1 pl-5 text-sm">
+                    {change.items.map((item, index) => (
+                      <li key={`${change.version}-${index}`}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <DialogFooter>
             <Button type="button" onClick={onAcknowledge}>
               OK

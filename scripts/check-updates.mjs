@@ -173,9 +173,10 @@ test("the installed notice appears once after a newer version is running", () =>
       "1.1.0"
     )
     updates.writeAcknowledgedVersion(folder, "1.0.0")
-    assert.deepEqual(updates.pendingInstalledUpdate(folder, "1.1.0"), {
+    assert.deepEqual(updates.pendingInstalledUpdate(folder, "1.1.0", ""), {
       version: "1.1.0",
       previousVersion: "1.0.0",
+      changes: [],
     })
     assert.equal(
       JSON.parse(fs.readFileSync(path.join(folder, "update-notice.json"), "utf8")).version,
@@ -187,6 +188,34 @@ test("the installed notice appears once after a newer version is running", () =>
   } finally {
     fs.rmSync(folder, { recursive: true, force: true })
   }
+})
+
+test("the changelog keeps the bullets between the old version and the new one", () => {
+  const text = `
+# comment
+1.2.0
+- Hourly update check
+- Update notice lists these changes
+
+1.1.0
+* Priority and due dates
+
+1.0.0
+- First release
+`
+  assert.deepEqual(updates.changesSince(text, "1.0.0", "1.2.0"), [
+    {
+      version: "1.2.0",
+      items: ["Hourly update check", "Update notice lists these changes"],
+    },
+    { version: "1.1.0", items: ["Priority and due dates"] },
+  ])
+  assert.deepEqual(updates.changesSince(text, "1.1.0", "1.2.0"), [
+    {
+      version: "1.2.0",
+      items: ["Hourly update check", "Update notice lists these changes"],
+    },
+  ])
 })
 
 test("settings keep the database path and the updates folder together", () => {

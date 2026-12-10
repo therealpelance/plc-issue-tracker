@@ -236,7 +236,54 @@ function writeAcknowledgedVersion(userDir, version) {
   }
 }
 
-function pendingInstalledUpdate(userDir, currentText) {
+function parseChangelog(text) {
+  const sections = []
+  let current = null
+  for (const raw of String(text ?? "").split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith("#")) continue
+    const heading = line.match(/^(\d+\.\d+\.\d+)$/)
+    if (heading) {
+      const parts = parseVersion(heading[1])
+      current = { version: formatVersion(parts), items: [] }
+      sections.push(current)
+      continue
+    }
+    if (!current) continue
+    const item = line.replace(/^[-*]\s+/, "").trim()
+    if (item) current.items.push(item)
+  }
+  return sections
+}
+
+function changesSince(text, previousText, currentText) {
+  const previous = parseVersion(previousText)
+  const current = parseVersion(currentText)
+  if (!previous || !current) return []
+  return parseChangelog(text)
+    .filter((section) => {
+      const parts = parseVersion(section.version)
+      return (
+        parts &&
+        section.items.length > 0 &&
+        compareVersions(parts, previous) > 0 &&
+        compareVersions(parts, current) <= 0
+      )
+    })
+    .sort((left, right) =>
+      compareVersions(parseVersion(right.version), parseVersion(left.version))
+    )
+}
+
+function readChangelog() {
+  try {
+    return fs.readFileSync(path.join(__dirname, "changelog.txt"), "utf8")
+  } catch {
+    return ""
+  }
+}
+
+function pendingInstalledUpdate(userDir, currentText, changelogText = readChangelog()) {
   const current = parseVersion(currentText)
   if (!current) return null
   const previousText = readAcknowledgedVersion(userDir)
@@ -249,6 +296,7 @@ function pendingInstalledUpdate(userDir, currentText) {
   return {
     version: formatVersion(current),
     previousVersion: formatVersion(previous),
+    changes: changesSince(changelogText, previousText, formatVersion(current)),
   }
 }
 
@@ -288,6 +336,8 @@ module.exports = {
   isUnc,
   assertSetupFile,
   launchInstaller,
+  parseChangelog,
+  changesSince,
   pendingInstalledUpdate,
   writeAcknowledgedVersion,
   startUpdateSchedule,

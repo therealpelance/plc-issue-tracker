@@ -1,0 +1,7 @@
+# One version number on its own line, then a hyphen for each change.
+# IssueHub shows these bullets once, after that version is installed.
+# A newer version belongs above the older ones.
+#
+# 1.2.0
+# - Projects can be grouped into folders
+# - The update notice lists the changes in this file

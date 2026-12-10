@@ -249,6 +249,7 @@ function registerHandlers() {
   handle("types:delete", (payload) => db.deleteType(payloadOf(payload).id))
 
   handle("issues:list", (payload) => db.listIssues(payloadOf(payload).projectId))
+  handle("issues:claimed", () => db.listClaimedIssues(actor()))
   handle("issues:create", (payload) => db.createIssue(payloadOf(payload), actor()))
   handle("issues:update", (payload) => {
     const body = payloadOf(payload)

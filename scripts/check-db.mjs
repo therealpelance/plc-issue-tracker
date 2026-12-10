@@ -9,6 +9,55 @@ import { createRequire } from "node:module"
 const require = createRequire(import.meta.url)
 const db = require("../electron/db.cjs")
 
+test("claimed issues are listed for that person across projects", () => {
+  db.openDatabase(":memory:")
+  try {
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const packer = db.createProject("Packer")
+    const filler = db.createProject("Filler")
+    const mine = db.createIssue({
+      projectId: packer.id,
+      name: "Mine",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "2",
+      typeId: bug.id,
+    })
+    const theirs = db.createIssue({
+      projectId: filler.id,
+      name: "Theirs",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: bug.id,
+    })
+    db.createIssue({
+      projectId: filler.id,
+      name: "Unclaimed",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: bug.id,
+    })
+    db.claimIssue(mine.id, "SHOP\\ada")
+    db.claimIssue(theirs.id, "bob")
+    assert.deepEqual(
+      db.listClaimedIssues("ada").map((issue) => issue.name),
+      ["Mine"]
+    )
+    assert.equal(db.listClaimedIssues("ada")[0].projectId, packer.id)
+    assert.deepEqual(
+      db.listClaimedIssues("bob").map((issue) => issue.name),
+      ["Theirs"]
+    )
+  } finally {
+    db.closeDatabase()
+  }
+})
+
 test("projects keep their own programs and routines, types are global", () => {
   db.openDatabase(":memory:")
   try {

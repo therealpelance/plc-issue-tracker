@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  UserCheck,
 } from "lucide-react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
@@ -20,7 +21,9 @@ export function ProjectSidebar({
   projects,
   folders,
   projectId,
+  claimsActive,
   onSelectProject,
+  onShowClaims,
   onCreateProject,
   onCreateFolder,
   onRenameFolder,
@@ -30,7 +33,9 @@ export function ProjectSidebar({
   projects: Project[]
   folders: ProjectFolder[]
   projectId: string | null
+  claimsActive: boolean
   onSelectProject: (id: string) => void
+  onShowClaims: () => void
   onCreateProject: () => void
   onCreateFolder: () => void
   onRenameFolder: (folder: ProjectFolder) => void
@@ -81,7 +86,22 @@ export function ProjectSidebar({
           New folder
         </Button>
       </div>
-      <div className="mt-4 px-4 text-xs font-medium tracking-wide text-sidebar-foreground/60 uppercase">
+      <div className="mt-4 px-3">
+        <Button
+          variant="ghost"
+          aria-pressed={claimsActive}
+          className={cn(
+            "w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+            claimsActive &&
+              "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent"
+          )}
+          onClick={onShowClaims}
+        >
+          <UserCheck />
+          My claims
+        </Button>
+      </div>
+      <div className="mt-3 px-4 text-xs font-medium tracking-wide text-sidebar-foreground/60 uppercase">
         Projects
       </div>
       <div className="mt-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">

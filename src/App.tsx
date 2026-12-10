@@ -96,6 +96,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
+  const [view, setView] = useState<"project" | "claims">("project")
+  const [claimsLoaded, setClaimsLoaded] = useState(false)
   const [programs, setPrograms] = useState<NamedOption[]>([])
   const [routines, setRoutines] = useState<NamedOption[]>([])
   const [types, setTypes] = useState<NamedOption[]>([])
@@ -255,7 +257,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   }, [api, connection?.databasePath, connection?.error, detailVersion])
 
   useEffect(() => {
-    if (!projectId) return
+    if (view !== "project" || !projectId) return
     let cancelled = false
     const requestedId = projectId
     void Promise.all([
@@ -282,7 +284,28 @@ function Tracker({ api }: { api: IssueHubApi }) {
     return () => {
       cancelled = true
     }
-  }, [api, projectId, detailVersion])
+  }, [api, projectId, detailVersion, view])
+
+  useEffect(() => {
+    if (view !== "claims") return
+    let cancelled = false
+    void unwrap(api.listClaimedIssues())
+      .then((nextIssues) => {
+        if (cancelled) return
+        setIssues(nextIssues)
+        setBanner(null)
+        setClaimsLoaded(true)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setIssues([])
+        setBanner(messageOf(error))
+        setClaimsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, detailVersion, view])
 
   const project = projects.find((item) => item.id === projectId) ?? null
 
@@ -307,12 +330,24 @@ function Tracker({ api }: { api: IssueHubApi }) {
         issue.typeName ?? "",
         priorityLabel(issue.priority),
         formatDueDate(issue.dueDate),
+        view === "claims"
+          ? (projects.find((item) => item.id === issue.projectId)?.name ?? "")
+          : "",
       ]
         .join("\n")
         .toLowerCase()
       return haystack.includes(needle)
     })
-  }, [issues, programFilter, query, routineFilter, statusFilter, typeFilter])
+  }, [
+    issues,
+    programFilter,
+    projects,
+    query,
+    routineFilter,
+    statusFilter,
+    typeFilter,
+    view,
+  ])
 
   const openIssues = useMemo(
     () =>
@@ -337,7 +372,9 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const resolvedCount = issues.length - openCount
 
   function selectProject(id: string) {
-    if (id === projectId) return
+    const sameProject = id === projectId && view === "project"
+    setView("project")
+    if (sameProject) return
     setProjectId(id)
     setPrograms([])
     setRoutines([])
@@ -349,6 +386,19 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setRoutineFilter("all")
     setSortKey("recent")
     setSortAscending(false)
+    setBanner(null)
+  }
+
+  function showClaims() {
+    if (view === "claims") return
+    setView("claims")
+    setClaimsLoaded(false)
+    setIssues([])
+    setQuery("")
+    setStatusFilter("all")
+    setTypeFilter("all")
+    setProgramFilter("all")
+    setRoutineFilter("all")
     setBanner(null)
   }
 
@@ -364,7 +414,20 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setIssueOpen(true)
   }
 
-  function openEdit(issue: Issue) {
+  async function openEdit(issue: Issue) {
+    if (view === "claims") {
+      try {
+        const [nextPrograms, nextRoutines] = await Promise.all([
+          unwrap(api.listPrograms(issue.projectId)),
+          unwrap(api.listRoutines(issue.projectId)),
+        ])
+        setPrograms(nextPrograms)
+        setRoutines(nextRoutines)
+      } catch (error) {
+        setBanner(messageOf(error))
+        return
+      }
+    }
     setEditing(issue)
     setDraft(draftFromIssue(issue))
     setFormKey((key) => key + 1)
@@ -372,8 +435,9 @@ function Tracker({ api }: { api: IssueHubApi }) {
   }
 
   async function saveIssue(input: Omit<IssueInput, "projectId">) {
-    if (!project) return
-    const payload = { ...input, projectId: project.id }
+    const targetProjectId = editing?.projectId ?? project?.id
+    if (!targetProjectId) return
+    const payload = { ...input, projectId: targetProjectId }
     if (editing) await unwrap(api.updateIssue(editing.id, payload))
     else await unwrap(api.createIssue(payload))
     refresh()
@@ -652,8 +716,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
         <ProjectSidebar
           projects={projects}
           folders={folders}
-          projectId={projectId}
+          projectId={view === "project" ? projectId : null}
+          claimsActive={view === "claims"}
           onSelectProject={selectProject}
+          onShowClaims={showClaims}
           onCreateProject={() => setNameRequest({ mode: "create" })}
           onCreateFolder={() => setNameRequest({ mode: "create-folder" })}
           onRenameFolder={(folder) =>
@@ -710,7 +776,35 @@ function Tracker({ api }: { api: IssueHubApi }) {
             {banner}
           </div>
         ) : null}
-        {!project ? (
+        {view === "claims" ? (
+          <ClaimsView
+            projects={projects}
+            issues={issues}
+            loaded={claimsLoaded}
+            filtered={filtered}
+            statusFilter={statusFilter}
+            sortKey={sortKey}
+            sortAscending={sortAscending}
+            query={query}
+            typeFilter={typeFilter}
+            types={types}
+            currentUser={currentUser}
+            pendingClaimId={pendingClaimId}
+            pendingStatusId={pendingStatusId}
+            onQuery={setQuery}
+            onStatusFilter={setStatusFilter}
+            onTypeFilter={setTypeFilter}
+            onSortKey={(next) => {
+              setSortKey(next)
+              setSortAscending(next !== "recent")
+            }}
+            onToggleSort={() => setSortAscending((current) => !current)}
+            onOpenProject={selectProject}
+            onEdit={(issue) => void openEdit(issue)}
+            onClaim={(issue) => void toggleClaim(issue)}
+            onToggleStatus={(issue) => void toggleStatus(issue)}
+          />
+        ) : !project ? (
           <div className="flex flex-1 items-center justify-center p-8">
             <div className="max-w-md">
               <h1 className="text-2xl font-medium tracking-tight">
@@ -931,7 +1025,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               currentUser={currentUser}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
-                              onEdit={() => openEdit(issue)}
+                              onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
                             />
@@ -980,7 +1074,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               currentUser={currentUser}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
-                              onEdit={() => openEdit(issue)}
+                              onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
                             />
@@ -1113,10 +1207,15 @@ function Tracker({ api }: { api: IssueHubApi }) {
         />
       ) : null}
 
-      {issueOpen && draft && project ? (
+      {issueOpen && draft && (project || editing) ? (
         <IssueDialog
           key={formKey}
-          projectName={project.name}
+          projectName={
+            projects.find((item) => item.id === (editing?.projectId ?? project?.id))
+              ?.name ??
+            project?.name ??
+            "this project"
+          }
           draft={draft}
           editing={editing !== null}
           programs={programs}
@@ -1201,6 +1300,227 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+function ClaimsView({
+  projects,
+  issues,
+  loaded,
+  filtered,
+  statusFilter,
+  sortKey,
+  sortAscending,
+  query,
+  typeFilter,
+  types,
+  currentUser,
+  pendingClaimId,
+  pendingStatusId,
+  onQuery,
+  onStatusFilter,
+  onTypeFilter,
+  onSortKey,
+  onToggleSort,
+  onOpenProject,
+  onEdit,
+  onClaim,
+  onToggleStatus,
+}: {
+  projects: Project[]
+  issues: Issue[]
+  loaded: boolean
+  filtered: Issue[]
+  statusFilter: StatusFilter
+  sortKey: IssueSort
+  sortAscending: boolean
+  query: string
+  typeFilter: string
+  types: NamedOption[]
+  currentUser: string | null
+  pendingClaimId: string | null
+  pendingStatusId: string | null
+  onQuery: (value: string) => void
+  onStatusFilter: (value: StatusFilter) => void
+  onTypeFilter: (value: string) => void
+  onSortKey: (value: IssueSort) => void
+  onToggleSort: () => void
+  onOpenProject: (id: string) => void
+  onEdit: (issue: Issue) => void
+  onClaim: (issue: Issue) => void
+  onToggleStatus: (issue: Issue) => void
+}) {
+  const openCount = issues.filter((issue) => issue.status === "open").length
+  const resolvedCount = issues.length - openCount
+  const groups = projects
+    .map((project) => {
+      const projectIssues = filtered.filter((issue) => issue.projectId === project.id)
+      return {
+        project,
+        open: sortIssues(
+          projectIssues.filter((issue) => issue.status === "open"),
+          sortKey,
+          sortAscending
+        ),
+        resolved: sortIssues(
+          projectIssues.filter((issue) => issue.status === "resolved"),
+          sortKey,
+          sortAscending
+        ),
+      }
+    })
+    .filter(
+      (group) =>
+        (statusFilter !== "resolved" && group.open.length > 0) ||
+        (statusFilter !== "open" && group.resolved.length > 0)
+    )
+  const name = currentUser ? accountName(currentUser) : null
+
+  return (
+    <>
+      <header className="border-b px-5 py-4">
+        <h1 className="text-xl font-medium tracking-tight">My claims</h1>
+        <p className="text-sm text-muted-foreground">
+          {name
+            ? `${openCount} open · ${issues.length} ${issues.length === 1 ? "issue" : "issues"} claimed by ${name}`
+            : "Reading the signed-in account…"}
+        </p>
+      </header>
+      <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+        <Input
+          value={query}
+          placeholder="Search claimed issues"
+          aria-label="Search claimed issues"
+          className="w-full max-w-xs"
+          onChange={(event) => onQuery(event.target.value)}
+        />
+        <div className="flex rounded-lg bg-muted p-0.5">
+          {(
+            [
+              ["all", `All ${issues.length}`],
+              ["open", `Open ${openCount}`],
+              ["resolved", `Resolved ${resolvedCount}`],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium",
+                statusFilter === value
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground"
+              )}
+              onClick={() => onStatusFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <FilterSelect
+          label="Type"
+          value={typeFilter}
+          onChange={onTypeFilter}
+          options={types}
+        />
+        <div className="ml-4 flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">Sort by:</span>
+          <Select value={sortKey} onValueChange={(value) => onSortKey(value as IssueSort)}>
+            <SelectTrigger className="w-36" aria-label="Sort by">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="recent">Recent</SelectItem>
+              <SelectItem value="type">Type</SelectItem>
+              <SelectItem value="program">Program</SelectItem>
+              <SelectItem value="routine">Routine</SelectItem>
+              <SelectItem value="rung">Rung</SelectItem>
+              <SelectItem value="status">Status</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Reverse sort order"
+            onClick={onToggleSort}
+          >
+            {sortDirectionLabel(sortKey, sortAscending)}
+          </Button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!loaded ? (
+          <p className="px-5 py-8 text-sm text-muted-foreground">Loading issues…</p>
+        ) : issues.length === 0 ? (
+          <div className="mx-auto max-w-lg px-5 py-16">
+            <h2 className="text-lg font-medium">No claimed issues</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {name
+                ? `${name} has not claimed an issue. Open a project and claim one to see it here.`
+                : "IssueHub is still reading the account logged into this computer."}
+            </p>
+          </div>
+        ) : groups.length === 0 ? (
+          <p className="px-5 py-8 text-sm text-muted-foreground">
+            No claimed issues match these filters.
+          </p>
+        ) : (
+          groups.map((group) => (
+            <section key={group.project.id}>
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-muted/80 px-5 py-2 backdrop-blur-sm">
+                <h2 className="truncate text-sm font-medium">{group.project.name}</h2>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onOpenProject(group.project.id)}
+                >
+                  Open project
+                </Button>
+              </div>
+              {statusFilter !== "resolved" && group.open.length > 0 ? (
+                <ul>
+                  {group.open.map((issue) => (
+                    <IssueRow
+                      key={issue.id}
+                      issue={issue}
+                      currentUser={currentUser}
+                      pendingClaimId={pendingClaimId}
+                      pendingStatusId={pendingStatusId}
+                      onEdit={() => onEdit(issue)}
+                      onClaim={() => onClaim(issue)}
+                      onToggleStatus={() => onToggleStatus(issue)}
+                    />
+                  ))}
+                </ul>
+              ) : null}
+              {statusFilter !== "open" && group.resolved.length > 0 ? (
+                <>
+                  <h3 className="px-5 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    Resolved
+                  </h3>
+                  <ul>
+                    {group.resolved.map((issue) => (
+                      <IssueRow
+                        key={issue.id}
+                        issue={issue}
+                        currentUser={currentUser}
+                        pendingClaimId={pendingClaimId}
+                        pendingStatusId={pendingStatusId}
+                        onEdit={() => onEdit(issue)}
+                        onClaim={() => onClaim(issue)}
+                        onToggleStatus={() => onToggleStatus(issue)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </section>
+          ))
+        )}
+      </div>
+    </>
   )
 }
 

@@ -124,6 +124,7 @@ export type IssueHubApi = {
   renameType: (id: string, name: string) => Promise<ApiResult<NamedOption>>
   deleteType: (id: string) => Promise<ApiResult<null>>
   listIssues: (projectId: string) => Promise<ApiResult<Issue[]>>
+  listClaimedIssues: () => Promise<ApiResult<Issue[]>>
   createIssue: (input: IssueInput) => Promise<ApiResult<Issue>>
   updateIssue: (id: string, input: IssueInput) => Promise<ApiResult<Issue>>
   setIssueStatus: (id: string, status: IssueStatus) => Promise<ApiResult<Issue>>

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("issuehub", {
   renameType: (id, name) => invoke("types:rename", { id, name }),
   deleteType: (id) => invoke("types:delete", { id }),
   listIssues: (projectId) => invoke("issues:list", { projectId }),
+  listClaimedIssues: () => invoke("issues:claimed"),
   createIssue: (input) => invoke("issues:create", input),
   updateIssue: (id, input) => invoke("issues:update", { id, ...input }),
   setIssueStatus: (id, status) => invoke("issues:setStatus", { id, status }),

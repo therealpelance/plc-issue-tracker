@@ -748,6 +748,18 @@ function listIssues(projectId) {
   return rows.map(mapIssue)
 }
 
+function listClaimedIssues(actor) {
+  const name = cleanActor(actor)
+  const rows = requireDb()
+    .prepare(
+      `${ISSUE_SELECT} WHERE i.claimed_by IS NOT NULL ORDER BY i.updated_at DESC, i.name COLLATE NOCASE`
+    )
+    .all()
+  return rows
+    .map(mapIssue)
+    .filter((issue) => accountName(issue.claimedBy) === name)
+}
+
 function assertBelongs(table, id, projectId, label) {
   const row = requireDb()
     .prepare(`SELECT project_id FROM ${table} WHERE id = ?`)
@@ -950,6 +962,7 @@ module.exports = {
   renameType,
   deleteType,
   listIssues,
+  listClaimedIssues,
   createIssue,
   updateIssue,
   setIssueStatus,

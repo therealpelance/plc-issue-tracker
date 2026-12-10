@@ -109,7 +109,7 @@ function prepareEditorsFile() {
 
 function currentUserAccess() {
   const editorsFile = editors.editorsFile(settings.databasePath)
-  if (!editorsFile) return { canEdit: false, editorsFile: "" }
+  if (!editorsFile) return { canEdit: false }
   let names = []
   try {
     editors.ensureFile(editorsFile)
@@ -123,7 +123,7 @@ function currentUserAccess() {
   } catch (error) {
     console.error(error)
   }
-  return { canEdit, editorsFile }
+  return { canEdit }
 }
 
 function rememberCurrentUser() {

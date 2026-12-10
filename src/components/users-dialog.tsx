@@ -52,18 +52,11 @@ export function UsersDialog({
             recorded when someone claims or resolves an issue.
           </DialogDescription>
         </DialogHeader>
-        {access.editorsFile ? (
-          <div className="space-y-1 text-sm">
-            <p>
-              {access.canEdit
-                ? "This account can edit users."
-                : "This account cannot edit users."}
-            </p>
-            <p className="text-xs break-all text-muted-foreground">
-              Allowed accounts are read from {access.editorsFile}
-            </p>
-          </div>
-        ) : null}
+        <p className="text-sm">
+          {access.canEdit
+            ? "This account can edit users."
+            : "This account cannot edit users."}
+        </p>
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}

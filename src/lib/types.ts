@@ -20,7 +20,6 @@ export type AppUser = {
 
 export type UserAccess = {
   canEdit: boolean
-  editorsFile: string
 }
 
 export type Folder = {

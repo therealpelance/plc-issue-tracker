@@ -142,10 +142,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const installedRef = useRef<InstalledUpdate | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [usersOpen, setUsersOpen] = useState(false)
-  const [userAccess, setUserAccess] = useState<UserAccess>({
-    canEdit: false,
-    editorsFile: "",
-  })
+  const [userAccess, setUserAccess] = useState<UserAccess>({ canEdit: false })
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
 

@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
+import { UsersDialog } from "@/components/users-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
 import { UpdateNotice } from "@/components/update-notice"
 import { LadderMark } from "@/components/ladder-mark"
@@ -139,6 +140,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const postponedVersionRef = useRef<string | null>(null)
   const installedRef = useRef<InstalledUpdate | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [usersOpen, setUsersOpen] = useState(false)
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
 
@@ -160,6 +162,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
 
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
   useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
+  useEffect(() => api.onOpenUsers(() => setUsersOpen(true)), [api])
 
   useEffect(() => {
     let cancelled = false
@@ -601,6 +604,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
     />
   ) : null
 
+  const usersDialog = usersOpen ? (
+    <UsersDialog api={api} onOpenChange={setUsersOpen} />
+  ) : null
+
   const updateNotice = (
     <UpdateNotice
       offer={updateOffer}
@@ -633,6 +640,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         <ScreenMessage title="Opening IssueHub" user={currentUser}>
           Checking which database this computer uses.
         </ScreenMessage>
+        {usersDialog}
       </div>
     )
   }
@@ -650,6 +658,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           </Button>
         </ScreenMessage>
         {appearanceDialog}
+        {usersDialog}
         {settingsDialog}
       </div>
     )
@@ -663,6 +672,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           IssueHub is opening the shared database.
         </ScreenMessage>
         {appearanceDialog}
+        {usersDialog}
         {settingsDialog}
       </div>
     )
@@ -690,6 +700,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           </div>
         </ScreenMessage>
         {appearanceDialog}
+        {usersDialog}
         {settingsDialog}
       </div>
     )
@@ -1235,6 +1246,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
       ) : null}
 
       {appearanceDialog}
+      {usersDialog}
       {settingsDialog}
 
       <AlertDialog

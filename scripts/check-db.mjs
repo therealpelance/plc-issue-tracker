@@ -342,6 +342,34 @@ test("an older database gains the archive folder beside existing folders", () =>
   }
 })
 
+test("a user is recorded once, without a full name, the first time they are seen", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-users-"))
+  const file = join(dir, "issuehub.sqlite")
+  try {
+    db.openDatabase(file)
+    const ada = db.ensureUser("DOMAIN\\ada")
+    assert.equal(ada.username, "ada")
+    assert.equal(ada.fullName, "")
+    const again = db.ensureUser("ada")
+    assert.equal(again.id, ada.id)
+    assert.equal(again.createdAt, ada.createdAt)
+    assert.equal(again.fullName, "")
+    const grace = db.ensureUser("grace")
+    assert.deepEqual(
+      db.listUsers().map((user) => user.username),
+      ["ada", "grace"]
+    )
+    assert.throws(() => db.ensureUser("   "), /logged-in user/)
+    db.closeDatabase()
+    db.openDatabase(file)
+    assert.equal(db.listUsers().length, 2)
+    assert.equal(db.listUsers()[0].fullName, "")
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("open issues due today or earlier color the project counts", () => {
   db.openDatabase(":memory:")
   try {

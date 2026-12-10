@@ -10,6 +10,14 @@ export type Project = {
   folderId: string | null
 }
 
+export type AppUser = {
+  id: string
+  username: string
+  fullName: string
+  createdAt: string
+  updatedAt: string
+}
+
 export type Folder = {
   id: string
   name: string
@@ -94,6 +102,8 @@ export type IssueHubApi = {
   copyText: (text: string) => Promise<ApiResult<null>>
   onOpenSettings: (callback: () => void) => () => void
   onOpenAppearance: (callback: () => void) => () => void
+  onOpenUsers: (callback: () => void) => () => void
+  listUsers: () => Promise<ApiResult<AppUser[]>>
   listProjects: () => Promise<ApiResult<Project[]>>
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>

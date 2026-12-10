@@ -157,6 +157,14 @@ function migrate(db) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      full_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS issues_project_idx ON issues (project_id, updated_at);
     CREATE INDEX IF NOT EXISTS programs_project_idx ON programs (project_id);
     CREATE INDEX IF NOT EXISTS routines_project_idx ON routines (project_id);
@@ -974,6 +982,60 @@ function releaseIssue(id, actor) {
   return getIssue(id)
 }
 
+function mapUser(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.full_name ?? "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function findUserByName(name) {
+  const row = requireDb()
+    .prepare(
+      `SELECT id, username, full_name, created_at, updated_at
+       FROM users WHERE username = ? COLLATE NOCASE`
+    )
+    .get(name)
+  return row ? mapUser(row) : null
+}
+
+function ensureUser(actor) {
+  const name = cleanActor(actor)
+  const existing = findUserByName(name)
+  if (existing) return existing
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare(
+        `INSERT INTO users (id, username, full_name, created_at, updated_at)
+         VALUES (?, ?, '', ?, ?)`
+      )
+      .run(id, name, now, now)
+  } catch (error) {
+    const raced = findUserByName(name)
+    if (raced) return raced
+    throw mapUnique(error, "That user is already registered.")
+  }
+  const created = findUserByName(name)
+  if (!created) throw new AppError("Could not save that user.")
+  return created
+}
+
+function listUsers() {
+  const rows = requireDb()
+    .prepare(
+      `SELECT id, username, full_name, created_at, updated_at
+       FROM users
+       ORDER BY username COLLATE NOCASE`
+    )
+    .all()
+  return rows.map(mapUser)
+}
+
 function deleteIssue(id) {
   id = requireId(id, "Issue")
   const result = requireDb().prepare("DELETE FROM issues WHERE id = ?").run(id)
@@ -1015,4 +1077,6 @@ module.exports = {
   claimIssue,
   releaseIssue,
   deleteIssue,
+  ensureUser,
+  listUsers,
 }

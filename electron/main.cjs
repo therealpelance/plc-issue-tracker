@@ -88,9 +88,18 @@ function openConfiguredDatabase() {
   }
   try {
     db.openDatabase(settings.databasePath)
+    rememberCurrentUser()
   } catch (error) {
     console.error(error)
     openError = openFailure(error)
+  }
+}
+
+function rememberCurrentUser() {
+  try {
+    db.ensureUser(users.currentUser())
+  } catch (error) {
+    console.error(error)
   }
 }
 
@@ -128,6 +137,10 @@ function payloadOf(payload) {
 
 function registerHandlers() {
   handle("app:user", () => actor())
+  handle("users:list", () => {
+    db.ensureUser(actor())
+    return db.listUsers()
+  })
   handle("settings:get", () => status())
   handle("settings:save", (payload) => {
     const body = payloadOf(payload)
@@ -156,6 +169,7 @@ function registerHandlers() {
     }
     settings = { databasePath, updatesFolder }
     openError = null
+    rememberCurrentUser()
     remember()
     void publishUpdateOffer()
     return status()
@@ -314,6 +328,10 @@ function installMenu() {
         {
           label: "Appearance",
           click: () => mainWindow?.webContents.send("appearance:open"),
+        },
+        {
+          label: "User Management",
+          click: () => mainWindow?.webContents.send("users:open"),
         },
         {
           label: "Database settings",

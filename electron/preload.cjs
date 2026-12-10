@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld("issuehub", {
     ipcRenderer.on("appearance:open", listener)
     return () => ipcRenderer.removeListener("appearance:open", listener)
   },
+  onOpenUsers: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on("users:open", listener)
+    return () => ipcRenderer.removeListener("users:open", listener)
+  },
+  listUsers: () => invoke("users:list"),
   listProjects: () => invoke("projects:list"),
   createProject: (name) => invoke("projects:create", { name }),
   renameProject: (id, name) => invoke("projects:rename", { id, name }),

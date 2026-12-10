@@ -1,0 +1,84 @@
+import { useEffect, useState } from "react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import type { AppUser, IssueHubApi } from "@/lib/types"
+
+export function UsersDialog({
+  api,
+  onOpenChange,
+}: {
+  api: IssueHubApi
+  onOpenChange: (open: boolean) => void
+}) {
+  const [users, setUsers] = useState<AppUser[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void api.listUsers().then((result) => {
+      if (cancelled) return
+      if (!result.ok) {
+        setError(result.error)
+        setUsers([])
+        return
+      }
+      setUsers(result.data)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [api])
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>User Management</DialogTitle>
+          <DialogDescription>
+            People who have opened this database. The username is the account
+            recorded when someone claims or resolves an issue.
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : users === null ? (
+          <p className="text-sm text-muted-foreground">Loading users…</p>
+        ) : users.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No users have opened this database yet.
+          </p>
+        ) : (
+          <div className="max-h-80 overflow-y-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-muted text-left">
+                <tr>
+                  <th className="px-3 py-2 font-medium" scope="col">
+                    Username
+                  </th>
+                  <th className="px-3 py-2 font-medium" scope="col">
+                    Full name
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((user) => (
+                  <tr key={user.id} className="border-t">
+                    <td className="px-3 py-2">{user.username}</td>
+                    <td className="px-3 py-2">{user.fullName}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

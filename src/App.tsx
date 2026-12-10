@@ -1375,6 +1375,16 @@ function ClaimsView({
         (statusFilter !== "open" && group.resolved.length > 0)
     )
   const name = currentUser ? accountName(currentUser) : null
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+
+  function toggleProject(id: string) {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   return (
     <>
@@ -1466,10 +1476,31 @@ function ClaimsView({
             No claimed issues match these filters.
           </p>
         ) : (
-          groups.map((group) => (
+          groups.map((group) => {
+            const expanded = !collapsed.has(group.project.id)
+            const visibleCount =
+              (statusFilter === "resolved" ? 0 : group.open.length) +
+              (statusFilter === "open" ? 0 : group.resolved.length)
+            return (
             <section key={group.project.id}>
-              <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-muted/80 px-5 py-2 backdrop-blur-sm">
-                <h2 className="truncate text-sm font-medium">{group.project.name}</h2>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/80 px-3 py-1 backdrop-blur-sm">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm font-medium"
+                  aria-expanded={expanded}
+                  onClick={() => toggleProject(group.project.id)}
+                >
+                  <ChevronRight
+                    className={cn(
+                      "size-4 shrink-0 text-muted-foreground transition-transform",
+                      expanded && "rotate-90"
+                    )}
+                  />
+                  <h2 className="truncate">{group.project.name}</h2>
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {visibleCount}
+                  </span>
+                </button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1479,7 +1510,7 @@ function ClaimsView({
                   Open project
                 </Button>
               </div>
-              {statusFilter !== "resolved" && group.open.length > 0 ? (
+              {expanded && statusFilter !== "resolved" && group.open.length > 0 ? (
                 <ul>
                   {group.open.map((issue) => (
                     <IssueRow
@@ -1495,7 +1526,7 @@ function ClaimsView({
                   ))}
                 </ul>
               ) : null}
-              {statusFilter !== "open" && group.resolved.length > 0 ? (
+              {expanded && statusFilter !== "open" && group.resolved.length > 0 ? (
                 <>
                   <h3 className="px-5 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                     Resolved
@@ -1517,7 +1548,8 @@ function ClaimsView({
                 </>
               ) : null}
             </section>
-          ))
+            )
+          })
         )}
       </div>
     </>

@@ -3,5 +3,5 @@
 # Any other line that starts with # is a note. Put the newest version first.
 #
 # 1.2.2
-# - Fixed update changelog display
+# - Added project archive in lefthand pane
 

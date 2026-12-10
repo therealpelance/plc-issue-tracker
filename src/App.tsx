@@ -4,6 +4,7 @@ import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "luc
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
+import { UpdateNotice } from "@/components/update-notice"
 import { LadderMark } from "@/components/ladder-mark"
 import {
   IssueDialog,
@@ -51,6 +52,7 @@ import {
 } from "@/lib/sort-issues"
 import type {
   DatabaseSettings,
+  UpdateOffer,
   Folder,
   Issue,
   IssueInput,
@@ -125,6 +127,12 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [currentUser, setCurrentUser] = useState<string | null>(null)
   const [connection, setConnection] = useState<DatabaseSettings | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [updateOffer, setUpdateOffer] = useState<UpdateOffer | null>(null)
+  const [updatePromptOpen, setUpdatePromptOpen] = useState(false)
+  const [postponedVersion, setPostponedVersion] = useState<string | null>(null)
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null)
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const postponedVersionRef = useRef<string | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
@@ -147,6 +155,27 @@ function Tracker({ api }: { api: IssueHubApi }) {
 
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
   useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
+
+  useEffect(() => {
+    let cancelled = false
+    function apply(offer: UpdateOffer | null) {
+      if (cancelled) return
+      setUpdateOffer(offer)
+      if (!offer) {
+        setUpdatePromptOpen(false)
+        return
+      }
+      setUpdatePromptOpen(postponedVersionRef.current !== offer.version)
+    }
+    const unsubscribe = api.onUpdateOffer(apply)
+    void api.checkForUpdate().then((result) => {
+      if (result.ok) apply(result.data)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [api])
 
   useEffect(() => {
     let cancelled = false
@@ -431,6 +460,30 @@ function Tracker({ api }: { api: IssueHubApi }) {
     refresh()
   }
 
+  function postponeUpdate() {
+    if (!updateOffer) return
+    postponedVersionRef.current = updateOffer.version
+    setPostponedVersion(updateOffer.version)
+    setUpdatePromptOpen(false)
+    setUpdateMessage(null)
+  }
+
+  async function installUpdate() {
+    if (updateBusy) return
+    setUpdateBusy(true)
+    setUpdateMessage(null)
+    try {
+      const result = await api.installUpdate()
+      if (!result.ok) {
+        setUpdateMessage(result.error)
+        setUpdateBusy(false)
+      }
+    } catch (error) {
+      setUpdateMessage(messageOf(error))
+      setUpdateBusy(false)
+    }
+  }
+
   function applyConnection(next: DatabaseSettings) {
     setConnection(next)
     setSettingsOpen(false)
@@ -461,6 +514,18 @@ function Tracker({ api }: { api: IssueHubApi }) {
     />
   ) : null
 
+  const updateNotice = (
+    <UpdateNotice
+      offer={updateOffer}
+      promptOpen={updatePromptOpen}
+      postponedVersion={postponedVersion}
+      message={updateMessage}
+      busy={updateBusy}
+      onPostpone={postponeUpdate}
+      onInstall={() => void installUpdate()}
+    />
+  )
+
   const settingsDialog =
     settingsOpen && connection ? (
       <DatabaseDialog
@@ -474,15 +539,19 @@ function Tracker({ api }: { api: IssueHubApi }) {
 
   if (!connection) {
     return (
-      <ScreenMessage title="Opening IssueHub" user={currentUser}>
-        Checking which database this computer uses.
-      </ScreenMessage>
+      <div className="flex h-svh flex-col bg-background">
+        {updateNotice}
+        <ScreenMessage title="Opening IssueHub" user={currentUser}>
+          Checking which database this computer uses.
+        </ScreenMessage>
+      </div>
     )
   }
 
   if (!connection.databasePath) {
     return (
-      <>
+      <div className="flex h-svh flex-col bg-background">
+        {updateNotice}
         <ScreenMessage title="Choose a database" user={currentUser}>
           Put the database file in a shared folder on the company server, then
           enter that path here. Every installed copy opens that same file, and
@@ -493,25 +562,27 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </ScreenMessage>
         {appearanceDialog}
         {settingsDialog}
-      </>
+      </div>
     )
   }
 
   if (booting && projects.length === 0 && !bootError) {
     return (
-      <>
+      <div className="flex h-svh flex-col bg-background">
+        {updateNotice}
         <ScreenMessage title="Opening your projects" user={currentUser}>
           IssueHub is opening the shared database.
         </ScreenMessage>
         {appearanceDialog}
         {settingsDialog}
-      </>
+      </div>
     )
   }
 
   if (bootError && projects.length === 0) {
     return (
-      <>
+      <div className="flex h-svh flex-col bg-background">
+        {updateNotice}
         <ScreenMessage title="Could not open the database" user={currentUser}>
           {bootError}
           <div className="mt-4 flex gap-2">
@@ -531,12 +602,14 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </ScreenMessage>
         {appearanceDialog}
         {settingsDialog}
-      </>
+      </div>
     )
   }
 
   return (
-    <div className="flex h-svh overflow-hidden bg-background text-foreground">
+    <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
+      {updateNotice}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       <aside className="flex w-72 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
         <div className="flex items-center gap-3 px-4 py-4">
           <span className="flex size-9 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-primary">
@@ -900,6 +973,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           </>
         )}
       </main>
+      </div>
 
       {nameRequest ? (
         <NameDialog
@@ -1304,7 +1378,7 @@ function ScreenMessage({
   children: ReactNode
 }) {
   return (
-    <main className="flex h-svh items-center justify-center bg-background p-8">
+    <main className="flex min-h-0 flex-1 items-center justify-center bg-background p-8">
       <div className="max-w-md">
         <h1 className="text-xl font-medium">{title}</h1>
         <div className="mt-2 text-sm leading-relaxed text-muted-foreground">

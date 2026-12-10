@@ -7,8 +7,10 @@ function invoke(channel, payload) {
 contextBridge.exposeInMainWorld("issuehub", {
   currentUser: () => invoke("app:user"),
   getDatabase: () => invoke("settings:get"),
-  saveDatabase: (databasePath) => invoke("settings:save", { databasePath }),
+  saveDatabase: (databasePath, updatesFolder) =>
+    invoke("settings:save", { databasePath, updatesFolder }),
   chooseDatabaseFile: () => invoke("settings:chooseFile"),
+  chooseUpdatesFolder: () => invoke("settings:chooseFolder"),
   showDatabaseFile: () => invoke("settings:showFile"),
   copyText: (text) => invoke("settings:copy", { text }),
   onOpenSettings: (callback) => {
@@ -51,4 +53,11 @@ contextBridge.exposeInMainWorld("issuehub", {
   claimIssue: (id) => invoke("issues:claim", { id }),
   releaseIssue: (id) => invoke("issues:release", { id }),
   deleteIssue: (id) => invoke("issues:delete", { id }),
+  checkForUpdate: () => invoke("updates:check"),
+  installUpdate: () => invoke("updates:install"),
+  onUpdateOffer: (callback) => {
+    const listener = (_event, offer) => callback(offer ?? null)
+    ipcRenderer.on("updates:offer", listener)
+    return () => ipcRenderer.removeListener("updates:offer", listener)
+  },
 })

@@ -12,6 +12,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const db = require("./db.cjs")
 const settingsStore = require("./settings.cjs")
+const updates = require("./updates.cjs")
 const users = require("./user.cjs")
 
 const DEV_URL = "http://127.0.0.1:47321"
@@ -33,6 +34,7 @@ const devUrl = process.env.VITE_DEV_SERVER_URL === DEV_URL ? DEV_URL : ""
 let mainWindow = null
 let settings = settingsStore.loadSettings(userDir)
 let openError = null
+let stopUpdateSchedule = () => {}
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
@@ -40,8 +42,23 @@ if (!gotLock) app.quit()
 function status() {
   return {
     databasePath: settings.databasePath,
+    updatesFolder: settings.updatesFolder,
     error: openError,
   }
+}
+
+function activeUpdatesFolder() {
+  if (settings.updatesFolder) return settings.updatesFolder
+  if (!settings.databasePath) return ""
+  return path.dirname(settings.databasePath)
+}
+
+async function publishUpdateOffer() {
+  const offer = await updates.findUpdate(activeUpdatesFolder(), app.getVersion())
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("updates:offer", offer)
+  }
+  return offer
 }
 
 function remember() {
@@ -113,9 +130,17 @@ function registerHandlers() {
   handle("app:user", () => actor())
   handle("settings:get", () => status())
   handle("settings:save", (payload) => {
-    const databasePath = settingsStore.normalizeDatabasePath(
-      payloadOf(payload).databasePath
-    )
+    const body = payloadOf(payload)
+    let databasePath
+    let updatesFolder
+    try {
+      databasePath = settingsStore.normalizeDatabasePath(body.databasePath)
+      updatesFolder = settingsStore.normalizeUpdatesFolder(body.updatesFolder)
+    } catch (error) {
+      throw new db.AppError(
+        error instanceof Error ? error.message : "Could not save those settings."
+      )
+    }
     const folder = path.dirname(databasePath)
     if (!fs.existsSync(folder)) {
       throw new db.AppError(
@@ -129,10 +154,23 @@ function registerHandlers() {
       console.error(error)
       throw new db.AppError(openFailure(error))
     }
-    settings = { databasePath }
+    settings = { databasePath, updatesFolder }
     openError = null
     remember()
+    void publishUpdateOffer()
     return status()
+  })
+  handle("settings:chooseFolder", async () => {
+    const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+      title: "IssueHub updates folder",
+      defaultPath:
+        settings.updatesFolder ||
+        (settings.databasePath ? path.dirname(settings.databasePath) : undefined),
+      properties: ["openDirectory"],
+      buttonLabel: "Use this folder",
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    return result.filePaths[0]
   })
   handle("settings:chooseFile", async () => {
     const result = await dialog.showSaveDialog(mainWindow ?? undefined, {
@@ -225,6 +263,24 @@ function registerHandlers() {
     db.releaseIssue(payloadOf(payload).id, actor())
   )
   handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
+
+  handle("updates:check", () => publishUpdateOffer())
+  handle("updates:install", async () => {
+    const folder = activeUpdatesFolder()
+    const offer = await updates.findUpdate(folder, app.getVersion())
+    if (!offer) {
+      throw new db.AppError("A newer setup program is no longer in that folder.")
+    }
+    try {
+      await updates.launchInstaller(offer.filePath, folder, app.getPath("temp"))
+    } catch (error) {
+      throw new db.AppError(
+        error instanceof Error ? error.message : "Could not start the setup program."
+      )
+    }
+    setTimeout(() => app.quit(), 300)
+    return offer
+  })
 }
 
 function installMenu() {
@@ -355,6 +411,7 @@ function start() {
   registerHandlers()
   installMenu()
   createWindow()
+  stopUpdateSchedule = updates.startUpdateSchedule(() => publishUpdateOffer())
 }
 
 if (gotLock) {
@@ -375,6 +432,7 @@ if (gotLock) {
   })
 
   app.on("before-quit", () => {
+    stopUpdateSchedule()
     db.closeDatabase()
   })
 }

@@ -1,0 +1,181 @@
+import assert from "node:assert/strict"
+import { createRequire } from "node:module"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import test from "node:test"
+
+const require = createRequire(import.meta.url)
+const updates = require("../electron/updates.cjs")
+const settings = require("../electron/settings.cjs")
+
+test("version comparison uses the first three numbers", () => {
+  assert.deepEqual(updates.parseVersion("1.10.0"), [1, 10, 0])
+  assert.deepEqual(updates.parseVersion("1.1.0.0"), [1, 1, 0])
+  assert.equal(updates.compareVersions([1, 10, 0], [1, 9, 0]), 1)
+  assert.equal(updates.compareVersions([1, 1, 0], [1, 1, 0]), 0)
+  assert.equal(updates.formatVersion([1, 2, 0]), "1.2.0")
+})
+
+test("the newest newer setup file is chosen", () => {
+  const files = [
+    { name: "notes.exe", filePath: "/share/notes.exe", versionText: "9.0.0" },
+    {
+      name: "IssueHub Setup 1.0.0.exe",
+      filePath: "/share/IssueHub Setup 1.0.0.exe",
+      versionText: "1.0.0",
+    },
+    {
+      name: "IssueHub Setup 1.4.0.exe",
+      filePath: "/share/IssueHub Setup 1.4.0.exe",
+      versionText: "",
+    },
+    {
+      name: "IssueHub Setup 9.0.0.exe",
+      filePath: "/share/IssueHub Setup 9.0.0.exe",
+      versionText: "1.2.0|1.2.0.0",
+    },
+  ]
+  assert.deepEqual(updates.chooseUpdate("1.1.0", files), {
+    version: "1.4.0",
+    filePath: "/share/IssueHub Setup 1.4.0.exe",
+  })
+  assert.equal(updates.chooseUpdate("1.4.0", files), null)
+})
+
+test("a missing updates folder produces no offer", async () => {
+  const offer = await updates.findUpdate("", "1.1.0")
+  assert.equal(offer, null)
+  const missing = await updates.findUpdate(
+    path.join(os.tmpdir(), "issuehub-updates-missing"),
+    "1.1.0"
+  )
+  assert.equal(missing, null)
+})
+
+test("the folder scan trusts the file version and falls back to the file name", async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-updates-"))
+  try {
+    fs.writeFileSync(path.join(folder, "IssueHub Setup 9.0.0.exe"), "")
+    fs.writeFileSync(path.join(folder, "IssueHub Setup 3.0.0.exe"), "")
+    fs.writeFileSync(path.join(folder, "readme.txt"), "")
+    const offer = await updates.findUpdate(folder, "1.1.0", {
+      readVersions: async () =>
+        new Map([["IssueHub Setup 9.0.0.exe", "2.4.0|2.4.0.0"]]),
+    })
+    assert.equal(offer.version, "3.0.0")
+    assert.equal(path.basename(offer.filePath), "IssueHub Setup 3.0.0.exe")
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test("update checks run immediately and then every hour", async () => {
+  const calls = []
+  let scheduled = null
+  const stop = updates.startUpdateSchedule(
+    () => {
+      calls.push("run")
+    },
+    {
+      setInterval(fn, ms) {
+        scheduled = { fn, ms }
+        return 1
+      },
+      clearInterval() {
+        scheduled = null
+      },
+    }
+  )
+  await Promise.resolve()
+  assert.deepEqual(calls, ["run"])
+  assert.equal(scheduled.ms, updates.UPDATE_CHECK_INTERVAL_MS)
+  assert.equal(updates.UPDATE_CHECK_INTERVAL_MS, 60 * 60 * 1000)
+  scheduled.fn()
+  await Promise.resolve()
+  assert.deepEqual(calls, ["run", "run"])
+  stop()
+  assert.equal(scheduled, null)
+})
+
+test("a running check is not started again until it finishes", async () => {
+  let release
+  const gate = new Promise((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  let scheduled = null
+  updates.startUpdateSchedule(
+    () => {
+      calls += 1
+      return gate
+    },
+    {
+      setInterval(fn, ms) {
+        scheduled = { fn, ms }
+        return { unref() {} }
+      },
+      clearInterval() {},
+    }
+  )
+  await Promise.resolve()
+  scheduled.fn()
+  await Promise.resolve()
+  assert.equal(calls, 1)
+  release()
+  await gate
+  await Promise.resolve()
+  scheduled.fn()
+  await Promise.resolve()
+  assert.equal(calls, 2)
+})
+
+test("only a setup file in the updates folder can be launched", async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-launch-"))
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-launch-temp-"))
+  try {
+    const setup = path.join(folder, "IssueHub Setup 2.0.0.exe")
+    fs.writeFileSync(setup, "")
+    await assert.rejects(
+      () => updates.launchInstaller(path.join(os.tmpdir(), "IssueHub Setup 2.0.0.exe"), folder, temp),
+      /updates folder/
+    )
+    await assert.rejects(
+      () => updates.launchInstaller(setup, folder, temp),
+      /Could not start the setup program/
+    )
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
+})
+
+test("the updates folder is optional and must be a full path", () => {
+  assert.equal(settings.normalizeUpdatesFolder(""), "")
+  assert.equal(settings.normalizeUpdatesFolder("  "), "")
+  assert.equal(
+    settings.normalizeUpdatesFolder("\\\\fileserver\\plc\\updates\\"),
+    "\\\\fileserver\\plc\\updates"
+  )
+  assert.throws(() => settings.normalizeUpdatesFolder("updates"), /full path/)
+  assert.throws(
+    () => settings.normalizeUpdatesFolder("https://files.example/updates"),
+    /folder path/
+  )
+})
+
+test("settings keep the database path and the updates folder together", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-settings-"))
+  try {
+    settings.saveSettings(folder, {
+      databasePath: "\\\\fileserver\\plc\\issuehub.sqlite",
+      updatesFolder: "\\\\fileserver\\plc\\updates",
+    })
+    assert.deepEqual(settings.loadSettings(folder), {
+      databasePath: "\\\\fileserver\\plc\\issuehub.sqlite",
+      updatesFolder: "\\\\fileserver\\plc\\updates",
+    })
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})

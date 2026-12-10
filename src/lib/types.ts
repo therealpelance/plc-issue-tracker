@@ -65,14 +65,24 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
 export type DatabaseSettings = {
   databasePath: string
+  updatesFolder: string
   error: string | null
+}
+
+export type UpdateOffer = {
+  version: string
+  filePath: string
 }
 
 export type IssueHubApi = {
   currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
-  saveDatabase: (databasePath: string) => Promise<ApiResult<DatabaseSettings>>
+  saveDatabase: (
+    databasePath: string,
+    updatesFolder: string
+  ) => Promise<ApiResult<DatabaseSettings>>
   chooseDatabaseFile: () => Promise<ApiResult<string | null>>
+  chooseUpdatesFolder: () => Promise<ApiResult<string | null>>
   showDatabaseFile: () => Promise<ApiResult<null>>
   copyText: (text: string) => Promise<ApiResult<null>>
   onOpenSettings: (callback: () => void) => () => void
@@ -114,6 +124,9 @@ export type IssueHubApi = {
   claimIssue: (id: string) => Promise<ApiResult<Issue>>
   releaseIssue: (id: string) => Promise<ApiResult<Issue>>
   deleteIssue: (id: string) => Promise<ApiResult<null>>
+  checkForUpdate: () => Promise<ApiResult<UpdateOffer | null>>
+  installUpdate: () => Promise<ApiResult<UpdateOffer>>
+  onUpdateOffer: (callback: (offer: UpdateOffer | null) => void) => () => void
 }
 
 declare global {

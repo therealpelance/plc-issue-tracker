@@ -27,6 +27,7 @@ export function DatabaseDialog({
   onApply: (settings: DatabaseSettings) => void
 }) {
   const [databasePath, setDatabasePath] = useState(settings.databasePath)
+  const [updatesFolder, setUpdatesFolder] = useState(settings.updatesFolder)
   const [message, setMessage] = useState<string | null>(settings.error)
   const [busy, setBusy] = useState(false)
 
@@ -40,11 +41,21 @@ export function DatabaseDialog({
     if (result.data) setDatabasePath(result.data)
   }
 
+  async function chooseUpdatesFolder() {
+    setMessage(null)
+    const result = await api.chooseUpdatesFolder()
+    if (!result.ok) {
+      setMessage(result.error)
+      return
+    }
+    if (result.data) setUpdatesFolder(result.data)
+  }
+
   async function save() {
     setBusy(true)
     setMessage(null)
     try {
-      const result = await api.saveDatabase(databasePath)
+      const result = await api.saveDatabase(databasePath, updatesFolder)
       if (!result.ok) {
         setMessage(result.error)
         return
@@ -101,6 +112,33 @@ export function DatabaseDialog({
           Mac, use the mounted folder, such as /Volumes/plc/issuehub.sqlite. The
           shared folder has to let each person create files next to the
           database.
+        </p>
+        <div className="space-y-2">
+          <Label htmlFor="updates-folder">Updates folder</Label>
+          <div className="flex gap-2">
+            <Input
+              id="updates-folder"
+              value={updatesFolder}
+              placeholder="Same folder as the database"
+              disabled={busy}
+              onChange={(event) => setUpdatesFolder(event.target.value)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void chooseUpdatesFolder()}
+            >
+              <FolderOpen />
+              Browse
+            </Button>
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Leave this blank to look next to the database. IssueHub checks that
+          folder for a newer IssueHub Setup program when it opens, and again
+          every hour. Put the setup file there, named like IssueHub Setup
+          1.2.0.exe.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={busy} onClick={() => void save()}>

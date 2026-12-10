@@ -23,6 +23,9 @@ const BUILTIN_TYPES = [
   { id: "type-change", name: "Change" },
 ]
 
+const ARCHIVE_FOLDER_ID = "folder-archive"
+const ARCHIVE_FOLDER_NAME = "Archived Projects"
+
 class AppError extends Error {
   constructor(message) {
     super(message)
@@ -83,7 +86,10 @@ function openDatabase(file, { readOnly = false } = {}) {
   }
   database = next
   dataFilePath = file
-  if (!readOnly) seedTypes()
+  if (!readOnly) {
+    seedTypes()
+    seedArchiveFolder()
+  }
   return next
 }
 
@@ -146,6 +152,7 @@ function migrate(db) {
     CREATE TABLE IF NOT EXISTS folders (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      kind TEXT NOT NULL DEFAULT 'user',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -159,6 +166,7 @@ function migrate(db) {
   ensureColumn(db, "issues", "priority", "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(db, "issues", "due_date", "TEXT")
   ensureColumn(db, "projects", "folder_id", "TEXT")
+  ensureColumn(db, "folders", "kind", "TEXT NOT NULL DEFAULT 'user'")
 }
 
 function ensureColumn(db, table, column, definition) {
@@ -184,6 +192,33 @@ function resolvedByFor(previousStatus, nextStatus, previousResolvedBy, actor) {
     return cleanActor(previousResolvedBy)
   }
   return cleanActor(actor)
+}
+
+function seedArchiveFolder() {
+  const db = requireDb()
+  const named = db
+    .prepare(
+      `SELECT id, name, kind FROM folders
+       WHERE kind = 'archive' OR id = ? OR name = ? COLLATE NOCASE`
+    )
+    .all(ARCHIVE_FOLDER_ID, ARCHIVE_FOLDER_NAME)
+  const existing =
+    named.find((row) => row.kind === "archive") ??
+    named.find((row) => row.id === ARCHIVE_FOLDER_ID) ??
+    named[0]
+  if (existing) {
+    if (existing.kind === "archive" && existing.name === ARCHIVE_FOLDER_NAME) return
+    db.prepare("UPDATE folders SET kind = 'archive', name = ? WHERE id = ?").run(
+      ARCHIVE_FOLDER_NAME,
+      existing.id
+    )
+    return
+  }
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT INTO folders (id, name, kind, created_at, updated_at)
+     VALUES (?, ?, 'archive', ?, ?)`
+  ).run(ARCHIVE_FOLDER_ID, ARCHIVE_FOLDER_NAME, now, now)
 }
 
 function seedTypes() {
@@ -403,14 +438,25 @@ function renameProject(id, name) {
 }
 
 function assertFolder(id) {
-  const row = requireDb().prepare("SELECT id FROM folders WHERE id = ?").get(id)
+  const row = requireDb()
+    .prepare("SELECT id, kind FROM folders WHERE id = ?")
+    .get(id)
   if (!row) throw new AppError("That folder was not found.")
+  return row
+}
+
+function assertUserFolder(id) {
+  const row = assertFolder(id)
+  if (row.kind === "archive") {
+    throw new AppError("Archived Projects is permanent and can't be changed.")
+  }
 }
 
 function mapFolder(row) {
   return {
     id: row.id,
     name: row.name,
+    system: row.kind === "archive",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -419,9 +465,9 @@ function mapFolder(row) {
 function listFolders() {
   const rows = requireDb()
     .prepare(
-      `SELECT id, name, created_at, updated_at
+      `SELECT id, name, kind, created_at, updated_at
        FROM folders
-       ORDER BY name COLLATE NOCASE`
+       ORDER BY CASE WHEN kind = 'archive' THEN 1 ELSE 0 END, name COLLATE NOCASE`
     )
     .all()
   return rows.map(mapFolder)
@@ -449,7 +495,7 @@ function createFolder(name) {
 function renameFolder(id, name) {
   id = requireId(id, "Folder")
   name = cleanName(name, "Folder name", LIMITS.projectName)
-  assertFolder(id)
+  assertUserFolder(id)
   const now = new Date().toISOString()
   try {
     requireDb()
@@ -463,7 +509,7 @@ function renameFolder(id, name) {
 
 function deleteFolder(id) {
   id = requireId(id, "Folder")
-  assertFolder(id)
+  assertUserFolder(id)
   const now = new Date().toISOString()
   withTransaction(() => {
     const db = requireDb()

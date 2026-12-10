@@ -13,6 +13,7 @@ export type Project = {
 export type Folder = {
   id: string
   name: string
+  system: boolean
   createdAt: string
   updatedAt: string
 }

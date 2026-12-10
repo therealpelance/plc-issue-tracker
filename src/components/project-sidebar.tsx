@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { DragEvent } from "react"
 import {
+  Archive,
   ChevronRight,
   Folder,
   FolderOpen,
@@ -42,10 +43,25 @@ export function ProjectSidebar({
   onDeleteFolder: (folder: ProjectFolder) => void
   onMoveProject: (projectId: string, folderId: string | null) => void
 }) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [collapsed, setCollapsed] = useState<Set<string> | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const loose = projects.filter((project) => project.folderId === null)
+
+  function changeCollapsed(change: (next: Set<string>) => void) {
+    setCollapsed((current) => {
+      const next = current
+        ? new Set(current)
+        : new Set(folders.filter((folder) => folder.system).map((folder) => folder.id))
+      change(next)
+      return next
+    })
+  }
+
+  function folderOpen(folder: ProjectFolder) {
+    if (!collapsed) return !folder.system
+    return !collapsed.has(folder.id)
+  }
 
   function markDrop(target: string) {
     setDropTarget((current) => (current === target ? current : target))
@@ -55,11 +71,8 @@ export function ProjectSidebar({
     setDraggingId(null)
     setDropTarget(null)
     if (folderId) {
-      setCollapsed((current) => {
-        if (!current.has(folderId)) return current
-        const next = new Set(current)
+      changeCollapsed((next) => {
         next.delete(folderId)
-        return next
       })
     }
     const project = projects.find((item) => item.id === id)
@@ -170,13 +183,14 @@ export function ProjectSidebar({
               const children = projects.filter(
                 (project) => project.folderId === folder.id
               )
-              const open = !collapsed.has(folder.id)
+              const open = folderOpen(folder)
               const hot = dropTarget === folder.id
               return (
                 <div
                   key={folder.id}
                   className={cn(
                     "rounded-lg",
+                    folder.system && "mt-3",
                     hot && "bg-sidebar-accent ring-1 ring-sidebar-primary"
                   )}
                   onDragOver={(event) => {
@@ -192,17 +206,20 @@ export function ProjectSidebar({
                     if (id) move(id, folder.id)
                   }}
                 >
-                  <div className="flex items-center gap-0.5 pr-1">
+                  <div
+                    className={cn(
+                      "flex items-center gap-0.5",
+                      !folder.system && "pr-1"
+                    )}
+                  >
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-sidebar-accent/70"
                       aria-expanded={open}
                       onClick={() =>
-                        setCollapsed((current) => {
-                          const next = new Set(current)
+                        changeCollapsed((next) => {
                           if (next.has(folder.id)) next.delete(folder.id)
                           else next.add(folder.id)
-                          return next
                         })
                       }
                     >
@@ -212,7 +229,9 @@ export function ProjectSidebar({
                           open && "rotate-90"
                         )}
                       />
-                      {open ? (
+                      {folder.system ? (
+                        <Archive className="size-3.5 shrink-0" />
+                      ) : open ? (
                         <FolderOpen className="size-3.5 shrink-0" />
                       ) : (
                         <Folder className="size-3.5 shrink-0" />
@@ -224,26 +243,30 @@ export function ProjectSidebar({
                         {children.length}
                       </span>
                     </button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                      aria-label={`Rename ${folder.name}`}
-                      onClick={() => onRenameFolder(folder)}
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-destructive"
-                      aria-label={`Delete ${folder.name}`}
-                      onClick={() => onDeleteFolder(folder)}
-                    >
-                      <Trash2 />
-                    </Button>
+                    {folder.system ? null : (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                          aria-label={`Rename ${folder.name}`}
+                          onClick={() => onRenameFolder(folder)}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-destructive"
+                          aria-label={`Delete ${folder.name}`}
+                          onClick={() => onDeleteFolder(folder)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </>
+                    )}
                   </div>
                   {open ? (
                     children.length === 0 ? (

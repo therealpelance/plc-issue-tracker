@@ -239,13 +239,106 @@ test("folders group projects without deleting them", () => {
     assert.equal(outside.folderId, null)
     db.moveProject(line.id, folder.id)
     db.deleteFolder(folder.id)
-    assert.equal(db.listFolders().length, 0)
+    const remaining = db.listFolders()
+    assert.equal(remaining.length, 1)
+    assert.equal(remaining[0].system, true)
+    assert.equal(remaining[0].name, "Archived Projects")
     const kept = db.listProjects().find((project) => project.id === line.id)
     assert.equal(kept.folderId, null)
     assert.equal(kept.name, "Line 3")
     assert.throws(() => db.moveProject(line.id, folder.id), /not found/)
   } finally {
     db.closeDatabase()
+  }
+})
+
+test("Archived Projects stays in the database and keeps project history", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-archive-"))
+  const file = join(dir, "issuehub.sqlite")
+  try {
+    db.openDatabase(file)
+    const archive = db.listFolders().find((folder) => folder.system)
+    assert.ok(archive)
+    assert.equal(archive.name, "Archived Projects")
+    const project = db.createProject("Retired line")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const issue = db.createIssue(
+      {
+        projectId: project.id,
+        name: "Old seal-in fault",
+        description: "Kept for history",
+        programId: null,
+        routineId: null,
+        rung: "12",
+        typeId: bug.id,
+        status: "resolved",
+      },
+      "ada"
+    )
+    const moved = db.moveProject(project.id, archive.id)
+    assert.equal(moved.folderId, archive.id)
+    assert.throws(() => db.renameFolder(archive.id, "Old jobs"), /permanent/)
+    assert.throws(() => db.deleteFolder(archive.id), /permanent/)
+    assert.throws(() => db.createFolder("Archived Projects"), /already exists/)
+    db.closeDatabase()
+
+    db.openDatabase(file)
+    const again = db.listFolders().filter((folder) => folder.system)
+    assert.equal(again.length, 1)
+    assert.equal(again[0].id, archive.id)
+    assert.equal(again[0].name, "Archived Projects")
+    const kept = db.listProjects().find((item) => item.id === project.id)
+    assert.equal(kept.folderId, archive.id)
+    const history = db.listIssues(project.id)
+    assert.equal(history.length, 1)
+    assert.equal(history[0].id, issue.id)
+    assert.equal(history[0].status, "resolved")
+    const userFolder = db.createFolder("Packaging")
+    const ordered = db.listFolders()
+    assert.equal(ordered.at(-1).id, archive.id)
+    assert.equal(ordered[0].id, userFolder.id)
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("an older database gains the archive folder beside existing folders", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-old-"))
+  const file = join(dir, "issuehub.sqlite")
+  const { DatabaseSync } = require("node:sqlite")
+  const raw = new DatabaseSync(file)
+  raw.exec(`
+    CREATE TABLE folders (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO folders (id, name, created_at, updated_at)
+    VALUES (
+      'folder-packaging',
+      'Packaging',
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-01T00:00:00.000Z'
+    );
+  `)
+  raw.close()
+  try {
+    db.openDatabase(file)
+    const folders = db.listFolders()
+    const packaging = folders.find((folder) => folder.id === "folder-packaging")
+    const archive = folders.find((folder) => folder.system)
+    assert.equal(packaging.system, false)
+    assert.equal(packaging.name, "Packaging")
+    assert.equal(archive.name, "Archived Projects")
+    assert.equal(folders.at(-1).id, archive.id)
+    db.closeDatabase()
+    db.openDatabase(file)
+    assert.equal(db.listFolders().filter((folder) => folder.system).length, 1)
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

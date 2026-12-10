@@ -2,6 +2,6 @@
 # Each change is a hyphen bullet, also with or without a leading #.
 # Any other line that starts with # is a note. Put the newest version first.
 #
-# 1.2.1
-# - Added a "My Claims" section to display only issues you've claimed
+# 1.2.2
+# - Fixed update changelog display
 

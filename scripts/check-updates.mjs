@@ -190,6 +190,23 @@ test("the installed notice appears once after a newer version is running", () =>
   }
 })
 
+test("a changelog written with leading # marks still lists those bullets", () => {
+  const text = `
+# One version number on its own line, then a hyphen for each change.
+# This note is not a change.
+# 1.2.1
+# - Added a "My Claims" section to display only issues you've claimed
+# 1.2.0
+# - Added update prompts
+`
+  assert.deepEqual(updates.changesSince(text, "1.2.0", "1.2.1"), [
+    {
+      version: "1.2.1",
+      items: ['Added a "My Claims" section to display only issues you\'ve claimed'],
+    },
+  ])
+})
+
 test("the changelog keeps the bullets between the old version and the new one", () => {
   const text = `
 # comment

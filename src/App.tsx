@@ -312,7 +312,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return issues.filter((issue) => {
-      if (statusFilter !== "all" && issue.status !== statusFilter) return false
+      if (view === "claims" && issue.status !== "open") return false
+      if (view !== "claims" && statusFilter !== "all" && issue.status !== statusFilter) {
+        return false
+      }
       if (typeFilter !== "all" && issue.typeId !== typeFilter) return false
       if (programFilter !== "all" && issue.programId !== programFilter) {
         return false
@@ -782,7 +785,6 @@ function Tracker({ api }: { api: IssueHubApi }) {
             issues={issues}
             loaded={claimsLoaded}
             filtered={filtered}
-            statusFilter={statusFilter}
             sortKey={sortKey}
             sortAscending={sortAscending}
             query={query}
@@ -792,7 +794,6 @@ function Tracker({ api }: { api: IssueHubApi }) {
             pendingClaimId={pendingClaimId}
             pendingStatusId={pendingStatusId}
             onQuery={setQuery}
-            onStatusFilter={setStatusFilter}
             onTypeFilter={setTypeFilter}
             onSortKey={(next) => {
               setSortKey(next)
@@ -1308,7 +1309,6 @@ function ClaimsView({
   issues,
   loaded,
   filtered,
-  statusFilter,
   sortKey,
   sortAscending,
   query,
@@ -1318,7 +1318,6 @@ function ClaimsView({
   pendingClaimId,
   pendingStatusId,
   onQuery,
-  onStatusFilter,
   onTypeFilter,
   onSortKey,
   onToggleSort,
@@ -1331,7 +1330,6 @@ function ClaimsView({
   issues: Issue[]
   loaded: boolean
   filtered: Issue[]
-  statusFilter: StatusFilter
   sortKey: IssueSort
   sortAscending: boolean
   query: string
@@ -1341,7 +1339,6 @@ function ClaimsView({
   pendingClaimId: string | null
   pendingStatusId: string | null
   onQuery: (value: string) => void
-  onStatusFilter: (value: StatusFilter) => void
   onTypeFilter: (value: string) => void
   onSortKey: (value: IssueSort) => void
   onToggleSort: () => void
@@ -1350,30 +1347,17 @@ function ClaimsView({
   onClaim: (issue: Issue) => void
   onToggleStatus: (issue: Issue) => void
 }) {
-  const openCount = issues.filter((issue) => issue.status === "open").length
-  const resolvedCount = issues.length - openCount
+  const openIssues = issues.filter((issue) => issue.status === "open")
   const groups = projects
-    .map((project) => {
-      const projectIssues = filtered.filter((issue) => issue.projectId === project.id)
-      return {
-        project,
-        open: sortIssues(
-          projectIssues.filter((issue) => issue.status === "open"),
-          sortKey,
-          sortAscending
-        ),
-        resolved: sortIssues(
-          projectIssues.filter((issue) => issue.status === "resolved"),
-          sortKey,
-          sortAscending
-        ),
-      }
-    })
-    .filter(
-      (group) =>
-        (statusFilter !== "resolved" && group.open.length > 0) ||
-        (statusFilter !== "open" && group.resolved.length > 0)
-    )
+    .map((project) => ({
+      project,
+      open: sortIssues(
+        filtered.filter((issue) => issue.projectId === project.id),
+        sortKey,
+        sortAscending
+      ),
+    }))
+    .filter((group) => group.open.length > 0)
   const name = currentUser ? accountName(currentUser) : null
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
 
@@ -1392,7 +1376,7 @@ function ClaimsView({
         <h1 className="text-xl font-medium tracking-tight">My claims</h1>
         <p className="text-sm text-muted-foreground">
           {name
-            ? `${openCount} open · ${issues.length} ${issues.length === 1 ? "issue" : "issues"} claimed by ${name}`
+            ? `${openIssues.length} ${openIssues.length === 1 ? "issue" : "issues"} claimed by ${name}`
             : "Reading the signed-in account…"}
         </p>
       </header>
@@ -1404,29 +1388,6 @@ function ClaimsView({
           className="w-full max-w-xs"
           onChange={(event) => onQuery(event.target.value)}
         />
-        <div className="flex rounded-lg bg-muted p-0.5">
-          {(
-            [
-              ["all", `All ${issues.length}`],
-              ["open", `Open ${openCount}`],
-              ["resolved", `Resolved ${resolvedCount}`],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-medium",
-                statusFilter === value
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground"
-              )}
-              onClick={() => onStatusFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <FilterSelect
           label="Type"
           value={typeFilter}
@@ -1445,7 +1406,6 @@ function ClaimsView({
               <SelectItem value="program">Program</SelectItem>
               <SelectItem value="routine">Routine</SelectItem>
               <SelectItem value="rung">Rung</SelectItem>
-              <SelectItem value="status">Status</SelectItem>
             </SelectContent>
           </Select>
           <Button
@@ -1462,12 +1422,12 @@ function ClaimsView({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!loaded ? (
           <p className="px-5 py-8 text-sm text-muted-foreground">Loading issues…</p>
-        ) : issues.length === 0 ? (
+        ) : openIssues.length === 0 ? (
           <div className="mx-auto max-w-lg px-5 py-16">
             <h2 className="text-lg font-medium">No claimed issues</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               {name
-                ? `${name} has not claimed an issue. Open a project and claim one to see it here.`
+                ? `${name} has no open claimed issues. Open a project and claim one to see it here.`
                 : "IssueHub is still reading the account logged into this computer."}
             </p>
           </div>
@@ -1478,9 +1438,6 @@ function ClaimsView({
         ) : (
           groups.map((group) => {
             const expanded = !collapsed.has(group.project.id)
-            const visibleCount =
-              (statusFilter === "resolved" ? 0 : group.open.length) +
-              (statusFilter === "open" ? 0 : group.resolved.length)
             return (
             <section key={group.project.id}>
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/80 px-3 py-1 backdrop-blur-sm">
@@ -1498,7 +1455,7 @@ function ClaimsView({
                   />
                   <h2 className="truncate">{group.project.name}</h2>
                   <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {visibleCount}
+                    {group.open.length}
                   </span>
                 </button>
                 <Button
@@ -1510,7 +1467,7 @@ function ClaimsView({
                   Open project
                 </Button>
               </div>
-              {expanded && statusFilter !== "resolved" && group.open.length > 0 ? (
+              {expanded ? (
                 <ul>
                   {group.open.map((issue) => (
                     <IssueRow
@@ -1525,27 +1482,6 @@ function ClaimsView({
                     />
                   ))}
                 </ul>
-              ) : null}
-              {expanded && statusFilter !== "open" && group.resolved.length > 0 ? (
-                <>
-                  <h3 className="px-5 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                    Resolved
-                  </h3>
-                  <ul>
-                    {group.resolved.map((issue) => (
-                      <IssueRow
-                        key={issue.id}
-                        issue={issue}
-                        currentUser={currentUser}
-                        pendingClaimId={pendingClaimId}
-                        pendingStatusId={pendingStatusId}
-                        onEdit={() => onEdit(issue)}
-                        onClaim={() => onClaim(issue)}
-                        onToggleStatus={() => onToggleStatus(issue)}
-                      />
-                    ))}
-                  </ul>
-                </>
               ) : null}
             </section>
             )

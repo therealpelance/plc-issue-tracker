@@ -74,6 +74,11 @@ export type UpdateOffer = {
   filePath: string
 }
 
+export type InstalledUpdate = {
+  version: string
+  previousVersion: string
+}
+
 export type IssueHubApi = {
   currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
@@ -126,6 +131,8 @@ export type IssueHubApi = {
   deleteIssue: (id: string) => Promise<ApiResult<null>>
   checkForUpdate: () => Promise<ApiResult<UpdateOffer | null>>
   installUpdate: () => Promise<ApiResult<UpdateOffer>>
+  installedUpdate: () => Promise<ApiResult<InstalledUpdate | null>>
+  acknowledgeUpdate: () => Promise<ApiResult<null>>
   onUpdateOffer: (callback: (offer: UpdateOffer | null) => void) => () => void
 }
 

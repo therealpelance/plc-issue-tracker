@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld("issuehub", {
   deleteIssue: (id) => invoke("issues:delete", { id }),
   checkForUpdate: () => invoke("updates:check"),
   installUpdate: () => invoke("updates:install"),
+  installedUpdate: () => invoke("updates:installed"),
+  acknowledgeUpdate: () => invoke("updates:acknowledge"),
   onUpdateOffer: (callback) => {
     const listener = (_event, offer) => callback(offer ?? null)
     ipcRenderer.on("updates:offer", listener)

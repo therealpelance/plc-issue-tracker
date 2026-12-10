@@ -265,6 +265,13 @@ function registerHandlers() {
   handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
 
   handle("updates:check", () => publishUpdateOffer())
+  handle("updates:installed", () =>
+    updates.pendingInstalledUpdate(userDir, app.getVersion())
+  )
+  handle("updates:acknowledge", () => {
+    updates.writeAcknowledgedVersion(userDir, app.getVersion())
+    return null
+  })
   handle("updates:install", async () => {
     const folder = activeUpdatesFolder()
     const offer = await updates.findUpdate(folder, app.getVersion())

@@ -209,6 +209,49 @@ async function launchInstaller(filePath, folder, tempRoot) {
   }
 }
 
+function noticePath(userDir) {
+  return path.join(userDir, "update-notice.json")
+}
+
+function readAcknowledgedVersion(userDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(noticePath(userDir), "utf8"))
+    const parts = parseVersion(parsed && parsed.version)
+    return parts ? formatVersion(parts) : null
+  } catch {
+    return null
+  }
+}
+
+function writeAcknowledgedVersion(userDir, version) {
+  const parts = parseVersion(version)
+  if (!parts) return
+  fs.mkdirSync(userDir, { recursive: true })
+  const file = noticePath(userDir)
+  fs.writeFileSync(file, JSON.stringify({ version: formatVersion(parts) }))
+  try {
+    fs.chmodSync(file, 0o600)
+  } catch {
+    // Windows may refuse the Unix mode. The file still stays in the user profile.
+  }
+}
+
+function pendingInstalledUpdate(userDir, currentText) {
+  const current = parseVersion(currentText)
+  if (!current) return null
+  const previousText = readAcknowledgedVersion(userDir)
+  if (!previousText) {
+    writeAcknowledgedVersion(userDir, currentText)
+    return null
+  }
+  const previous = parseVersion(previousText)
+  if (!previous || compareVersions(current, previous) <= 0) return null
+  return {
+    version: formatVersion(current),
+    previousVersion: formatVersion(previous),
+  }
+}
+
 function startUpdateSchedule(run, timers = global, intervalMs = UPDATE_CHECK_INTERVAL_MS) {
   let stopped = false
   let running = false
@@ -245,5 +288,7 @@ module.exports = {
   isUnc,
   assertSetupFile,
   launchInstaller,
+  pendingInstalledUpdate,
+  writeAcknowledgedVersion,
   startUpdateSchedule,
 }

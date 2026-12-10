@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { UpdateOffer } from "@/lib/types"
+import type { InstalledUpdate, UpdateOffer } from "@/lib/types"
 
 export function UpdateNotice({
   offer,
@@ -15,16 +15,20 @@ export function UpdateNotice({
   postponedVersion,
   message,
   busy,
+  installed,
   onPostpone,
   onInstall,
+  onAcknowledge,
 }: {
   offer: UpdateOffer | null
   promptOpen: boolean
   postponedVersion: string | null
   message: string | null
   busy: boolean
+  installed: InstalledUpdate | null
   onPostpone: () => void
   onInstall: () => void
+  onAcknowledge: () => void
 }) {
   const showButton =
     offer !== null && postponedVersion === offer.version && !promptOpen
@@ -38,7 +42,31 @@ export function UpdateNotice({
           </Button>
         </div>
       ) : null}
-      <Dialog open={promptOpen}>
+      <Dialog open={installed !== null}>
+        <DialogContent
+          showCloseButton={false}
+          className="sm:max-w-md"
+          onPointerDownOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault()
+            onAcknowledge()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>IssueHub was updated</DialogTitle>
+            <DialogDescription>
+              Version {installed?.version} is now installed. It replaced version{" "}
+              {installed?.previousVersion}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={onAcknowledge}>
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={promptOpen && installed === null}>
         <DialogContent
           showCloseButton={false}
           className="sm:max-w-md"

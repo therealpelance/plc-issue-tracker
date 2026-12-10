@@ -52,6 +52,7 @@ import {
 } from "@/lib/sort-issues"
 import type {
   DatabaseSettings,
+  InstalledUpdate,
   UpdateOffer,
   Folder,
   Issue,
@@ -132,7 +133,9 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [postponedVersion, setPostponedVersion] = useState<string | null>(null)
   const [updateMessage, setUpdateMessage] = useState<string | null>(null)
   const [updateBusy, setUpdateBusy] = useState(false)
+  const [installedUpdate, setInstalledUpdate] = useState<InstalledUpdate | null>(null)
   const postponedVersionRef = useRef<string | null>(null)
+  const installedRef = useRef<InstalledUpdate | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
@@ -158,19 +161,27 @@ function Tracker({ api }: { api: IssueHubApi }) {
 
   useEffect(() => {
     let cancelled = false
+    let unsubscribe = () => {}
     function apply(offer: UpdateOffer | null) {
       if (cancelled) return
       setUpdateOffer(offer)
-      if (!offer) {
+      if (!offer || installedRef.current) {
         setUpdatePromptOpen(false)
         return
       }
       setUpdatePromptOpen(postponedVersionRef.current !== offer.version)
     }
-    const unsubscribe = api.onUpdateOffer(apply)
-    void api.checkForUpdate().then((result) => {
-      if (result.ok) apply(result.data)
-    })
+    void (async () => {
+      const installed = await api.installedUpdate()
+      if (cancelled) return
+      if (installed.ok && installed.data) {
+        installedRef.current = installed.data
+        setInstalledUpdate(installed.data)
+      }
+      unsubscribe = api.onUpdateOffer(apply)
+      const result = await api.checkForUpdate()
+      if (!cancelled && result.ok) apply(result.data)
+    })()
     return () => {
       cancelled = true
       unsubscribe()
@@ -460,6 +471,15 @@ function Tracker({ api }: { api: IssueHubApi }) {
     refresh()
   }
 
+  function acknowledgeInstalled() {
+    installedRef.current = null
+    setInstalledUpdate(null)
+    void api.acknowledgeUpdate()
+    if (updateOffer && postponedVersionRef.current !== updateOffer.version) {
+      setUpdatePromptOpen(true)
+    }
+  }
+
   function postponeUpdate() {
     if (!updateOffer) return
     postponedVersionRef.current = updateOffer.version
@@ -521,8 +541,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
       postponedVersion={postponedVersion}
       message={updateMessage}
       busy={updateBusy}
+      installed={installedUpdate}
       onPostpone={postponeUpdate}
       onInstall={() => void installUpdate()}
+      onAcknowledge={acknowledgeInstalled}
     />
   )
 

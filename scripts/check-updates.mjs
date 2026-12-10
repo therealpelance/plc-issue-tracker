@@ -164,6 +164,31 @@ test("the updates folder is optional and must be a full path", () => {
   )
 })
 
+test("the installed notice appears once after a newer version is running", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-notice-"))
+  try {
+    assert.equal(updates.pendingInstalledUpdate(folder, "1.1.0"), null)
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(folder, "update-notice.json"), "utf8")).version,
+      "1.1.0"
+    )
+    updates.writeAcknowledgedVersion(folder, "1.0.0")
+    assert.deepEqual(updates.pendingInstalledUpdate(folder, "1.1.0"), {
+      version: "1.1.0",
+      previousVersion: "1.0.0",
+    })
+    assert.equal(
+      JSON.parse(fs.readFileSync(path.join(folder, "update-notice.json"), "utf8")).version,
+      "1.0.0"
+    )
+    updates.writeAcknowledgedVersion(folder, "1.1.0")
+    assert.equal(updates.pendingInstalledUpdate(folder, "1.1.0"), null)
+    assert.equal(updates.pendingInstalledUpdate(folder, "1.0.0"), null)
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+})
+
 test("settings keep the database path and the updates folder together", () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "issuehub-settings-"))
   try {

@@ -57,6 +57,7 @@ import type {
   UpdateOffer,
   Folder,
   Issue,
+  UserAccess,
   IssueInput,
   IssueStatus,
   NamedOption,
@@ -141,6 +142,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const installedRef = useRef<InstalledUpdate | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [usersOpen, setUsersOpen] = useState(false)
+  const [userAccess, setUserAccess] = useState<UserAccess>({
+    canEdit: false,
+    editorsFile: "",
+  })
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
   const loadedOnce = useRef(false)
 
@@ -163,6 +168,18 @@ function Tracker({ api }: { api: IssueHubApi }) {
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
   useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
   useEffect(() => api.onOpenUsers(() => setUsersOpen(true)), [api])
+
+  useEffect(() => {
+    if (!connection?.databasePath || connection.error) return
+    let cancelled = false
+    void api.userAccess().then((result) => {
+      if (cancelled || !result.ok) return
+      setUserAccess(result.data)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [api, connection?.databasePath, connection?.error])
 
   useEffect(() => {
     let cancelled = false
@@ -605,7 +622,12 @@ function Tracker({ api }: { api: IssueHubApi }) {
   ) : null
 
   const usersDialog = usersOpen ? (
-    <UsersDialog api={api} onOpenChange={setUsersOpen} />
+    <UsersDialog
+      api={api}
+      access={userAccess}
+      onOpenChange={setUsersOpen}
+      onAccess={setUserAccess}
+    />
   ) : null
 
   const updateNotice = (

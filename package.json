@@ -10,7 +10,7 @@
     "build": "tsc -b && vite build",
     "start": "electron .",
     "dist": "npm run build && electron-builder",
-    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-shared.mjs scripts/check-cli.mjs scripts/check-updates.mjs",
+    "test": "node --experimental-sqlite --experimental-strip-types --test scripts/check-db.mjs scripts/check-sort.mjs scripts/check-shared.mjs scripts/check-cli.mjs scripts/check-updates.mjs scripts/check-editors.mjs",
     "issuehub": "node --experimental-sqlite --disable-warning=ExperimentalWarning cli/issuehub.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",

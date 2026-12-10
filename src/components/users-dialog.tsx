@@ -6,14 +6,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { AppUser, IssueHubApi } from "@/lib/types"
+import type { AppUser, IssueHubApi, UserAccess } from "@/lib/types"
 
 export function UsersDialog({
   api,
+  access,
   onOpenChange,
+  onAccess,
 }: {
   api: IssueHubApi
+  access: UserAccess
   onOpenChange: (open: boolean) => void
+  onAccess: (access: UserAccess) => void
 }) {
   const [users, setUsers] = useState<AppUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -29,10 +33,14 @@ export function UsersDialog({
       }
       setUsers(result.data)
     })
+    void api.userAccess().then((result) => {
+      if (cancelled || !result.ok) return
+      onAccess(result.data)
+    })
     return () => {
       cancelled = true
     }
-  }, [api])
+  }, [api, onAccess])
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -44,6 +52,18 @@ export function UsersDialog({
             recorded when someone claims or resolves an issue.
           </DialogDescription>
         </DialogHeader>
+        {access.editorsFile ? (
+          <div className="space-y-1 text-sm">
+            <p>
+              {access.canEdit
+                ? "This account can edit users."
+                : "This account cannot edit users."}
+            </p>
+            <p className="text-xs break-all text-muted-foreground">
+              Allowed accounts are read from {access.editorsFile}
+            </p>
+          </div>
+        ) : null}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}

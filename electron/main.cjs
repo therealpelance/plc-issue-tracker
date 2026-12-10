@@ -11,6 +11,7 @@ const {
 const fs = require("node:fs")
 const path = require("node:path")
 const db = require("./db.cjs")
+const editors = require("./editors.cjs")
 const settingsStore = require("./settings.cjs")
 const updates = require("./updates.cjs")
 const users = require("./user.cjs")
@@ -88,11 +89,41 @@ function openConfiguredDatabase() {
   }
   try {
     db.openDatabase(settings.databasePath)
+    prepareEditorsFile()
     rememberCurrentUser()
   } catch (error) {
     console.error(error)
     openError = openFailure(error)
   }
+}
+
+function prepareEditorsFile() {
+  const file = editors.editorsFile(settings.databasePath)
+  if (!file) return
+  try {
+    editors.ensureFile(file)
+  } catch (error) {
+    console.error(error)
+  }
+}
+
+function currentUserAccess() {
+  const editorsFile = editors.editorsFile(settings.databasePath)
+  if (!editorsFile) return { canEdit: false, editorsFile: "" }
+  let names = []
+  try {
+    editors.ensureFile(editorsFile)
+    names = editors.readEditors(editorsFile)
+  } catch (error) {
+    console.error(error)
+  }
+  let canEdit = false
+  try {
+    canEdit = editors.allowsEdit(users.currentUser(), names)
+  } catch (error) {
+    console.error(error)
+  }
+  return { canEdit, editorsFile }
 }
 
 function rememberCurrentUser() {
@@ -141,6 +172,7 @@ function registerHandlers() {
     db.ensureUser(actor())
     return db.listUsers()
   })
+  handle("users:access", () => currentUserAccess())
   handle("settings:get", () => status())
   handle("settings:save", (payload) => {
     const body = payloadOf(payload)
@@ -169,6 +201,7 @@ function registerHandlers() {
     }
     settings = { databasePath, updatesFolder }
     openError = null
+    prepareEditorsFile()
     rememberCurrentUser()
     remember()
     void publishUpdateOffer()

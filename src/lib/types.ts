@@ -18,6 +18,11 @@ export type AppUser = {
   updatedAt: string
 }
 
+export type UserAccess = {
+  canEdit: boolean
+  editorsFile: string
+}
+
 export type Folder = {
   id: string
   name: string
@@ -104,6 +109,7 @@ export type IssueHubApi = {
   onOpenAppearance: (callback: () => void) => () => void
   onOpenUsers: (callback: () => void) => () => void
   listUsers: () => Promise<ApiResult<AppUser[]>>
+  userAccess: () => Promise<ApiResult<UserAccess>>
   listProjects: () => Promise<ApiResult<Project[]>>
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>

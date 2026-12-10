@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url)
 const db = require("../electron/db.cjs")
 const { currentUser } = require("../electron/user.cjs")
 
-const HELP = `IssueHub adds projects, programs, routines, and issues to the shared database file, and lists the issues on a project.
+const HELP = `IssueHub adds projects, programs, routines, and issues to the shared database file, and lists the issues, programs, and routines on a project.
 
 Usage
   issuehub --database <file> add project <name>
@@ -15,6 +15,8 @@ Usage
   issuehub --database <file> add routine --project <project> <name>
   issuehub --database <file> add issue --project <project> --name <name> [options]
   issuehub --database <file> list issues --project <project>
+  issuehub --database <file> list programs --project <project>
+  issuehub --database <file> list routines --project <project>
 
 The database file is the same one IssueHub opens from Database settings.
 Set ISSUEHUB_DATABASE to avoid repeating --database.
@@ -35,6 +37,8 @@ Examples
   issuehub --database /mnt/plc/issuehub.sqlite add issue --project "Line 3 Packer" \\
     --name "Conveyor will not restart" --program MainProgram --routine AutoCycle --rung 14
   issuehub --database /mnt/plc/issuehub.sqlite list issues --project "Line 3 Packer"
+  issuehub --database /mnt/plc/issuehub.sqlite list programs --project "Line 3 Packer"
+  issuehub --database /mnt/plc/issuehub.sqlite list routines --project "Line 3 Packer"
 `
 
 const command = parse(process.argv.slice(2))
@@ -60,7 +64,10 @@ function run(command) {
     throw new Error("Pass the database file path, not a web address.")
   }
   db.openDatabase(path.resolve(command.database), { readOnly: command.verb === "list" })
-  if (command.verb === "list") listIssues(command)
+  if (command.verb === "list" && command.action === "programs") listOptions(command, "program")
+  else if (command.verb === "list" && command.action === "routines") {
+    listOptions(command, "routine")
+  } else if (command.verb === "list") listIssues(command)
   else if (command.action === "project") addProject(command)
   else if (command.action === "program") addProgram(command)
   else if (command.action === "routine") addRoutine(command)
@@ -81,6 +88,24 @@ function listIssues(command) {
     console.log(issue.name)
     console.log(`  ${describeIssue(issue)}`)
     console.log(`  id: ${issue.id}`)
+  }
+}
+
+function listOptions(command, label) {
+  const project = requireProject(command)
+  const options =
+    label === "program" ? db.listPrograms(project.id) : db.listRoutines(project.id)
+  const plural = label === "program" ? "programs" : "routines"
+  if (options.length === 0) {
+    console.log(`No ${plural} on "${project.name}".`)
+    return
+  }
+  const noun = options.length === 1 ? label : plural
+  console.log(`${options.length} ${noun} on "${project.name}"`)
+  for (const option of options) {
+    console.log("")
+    console.log(option.name)
+    console.log(`  id: ${option.id}`)
   }
 }
 
@@ -267,7 +292,7 @@ function parse(argv) {
   if (command.help && positionals.length === 0) return command
   const nouns = {
     add: ["project", "program", "routine", "issue"],
-    list: ["issues"],
+    list: ["issues", "programs", "routines"],
   }
   const noun = nouns[positionals[0]]
   if (!noun || !noun.includes(positionals[1])) {

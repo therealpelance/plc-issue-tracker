@@ -120,6 +120,49 @@ test("the cli adds records and lists the issues on a project", () => {
     assert.equal(empty.status, 0, empty.stderr)
     assert.match(empty.stdout, /No issues on "Empty line"/)
 
+    const programs = run([
+      "--database",
+      file,
+      "list",
+      "programs",
+      "--project",
+      "Line 3 Packer",
+    ])
+    assert.equal(programs.status, 0, programs.stderr)
+    assert.match(programs.stdout, /1 program on "Line 3 Packer"/)
+    assert.match(programs.stdout, /MainProgram/)
+    const routines = run([
+      "--database",
+      file,
+      "list",
+      "routines",
+      "--project",
+      "Line 3 Packer",
+    ])
+    assert.equal(routines.status, 0, routines.stderr)
+    assert.match(routines.stdout, /1 routine on "Line 3 Packer"/)
+    assert.match(routines.stdout, /AutoCycle/)
+    const noPrograms = run([
+      "--database",
+      file,
+      "list",
+      "programs",
+      "--project",
+      "Empty line",
+    ])
+    assert.equal(noPrograms.status, 0, noPrograms.stderr)
+    assert.match(noPrograms.stdout, /No programs on "Empty line"/)
+    const noRoutines = run([
+      "--database",
+      file,
+      "list",
+      "routines",
+      "--project",
+      "Empty line",
+    ])
+    assert.equal(noRoutines.status, 0, noRoutines.stderr)
+    assert.match(noRoutines.stdout, /No routines on "Empty line"/)
+
     const noProject = run(["--database", file, "list", "issues"])
     assert.equal(noProject.status, 1)
     assert.match(noProject.stderr, /--project/)
@@ -176,6 +219,12 @@ test("list issues neither creates nor migrates or seeds the database", () => {
     const empty = list("test line")
     assert.equal(empty.status, 0, empty.stderr)
     assert.equal(empty.stdout.trim(), 'No issues on "Test Line".')
+    const programs = run(["--database", file, "list", "programs", "--project", "test line"])
+    assert.equal(programs.status, 0, programs.stderr)
+    assert.equal(programs.stdout.trim(), 'No programs on "Test Line".')
+    const routines = run(["--database", file, "list", "routines", "--project", "test line"])
+    assert.equal(routines.status, 0, routines.stderr)
+    assert.equal(routines.stdout.trim(), 'No routines on "Test Line".')
     const unknown = list("Unknown Line")
     assert.equal(unknown.status, 1, unknown.stderr)
     assert.match(unknown.stderr, /No project named "Unknown Line"/)

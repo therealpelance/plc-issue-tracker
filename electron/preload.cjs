@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld("issuehub", {
   },
   listUsers: () => invoke("users:list"),
   userAccess: () => invoke("users:access"),
+  saveUsers: (users) => invoke("users:save", { users }),
+  deleteUser: (id) => invoke("users:delete", { id }),
   listProjects: () => invoke("projects:list"),
   createProject: (name) => invoke("projects:create", { name }),
   renameProject: (id, name) => invoke("projects:rename", { id, name }),

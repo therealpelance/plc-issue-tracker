@@ -126,6 +126,12 @@ function currentUserAccess() {
   return { canEdit }
 }
 
+function requireEditor() {
+  if (!currentUserAccess().canEdit) {
+    throw new db.AppError("This account cannot edit users.")
+  }
+}
+
 function rememberCurrentUser() {
   try {
     db.ensureUser(users.currentUser())
@@ -173,6 +179,15 @@ function registerHandlers() {
     return db.listUsers()
   })
   handle("users:access", () => currentUserAccess())
+  handle("users:save", (payload) => {
+    requireEditor()
+    return db.saveUserNames(payloadOf(payload).users)
+  })
+  handle("users:delete", (payload) => {
+    requireEditor()
+    db.deleteUser(payloadOf(payload).id)
+    return db.listUsers()
+  })
   handle("settings:get", () => status())
   handle("settings:save", (payload) => {
     const body = payloadOf(payload)

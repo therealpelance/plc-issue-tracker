@@ -6,6 +6,7 @@ const LIMITS = {
   projectName: 80,
   optionName: 80,
   issueName: 140,
+  fullName: 120,
   description: 10000,
   rung: 32,
   projects: 200,
@@ -1036,6 +1037,35 @@ function listUsers() {
   return rows.map(mapUser)
 }
 
+function saveUserNames(entries) {
+  if (!Array.isArray(entries)) throw new AppError("That request is not valid.")
+  const now = new Date().toISOString()
+  const db = requireDb()
+  const select = db.prepare("SELECT id, full_name FROM users WHERE id = ?")
+  const update = db.prepare("UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?")
+  withTransaction(() => {
+    for (const entry of entries) {
+      if (!entry || typeof entry !== "object") {
+        throw new AppError("That request is not valid.")
+      }
+      const id = requireId(entry.id, "User")
+      const fullName = cleanText(entry.fullName, "Full name", LIMITS.fullName, false)
+      const row = select.get(id)
+      if (!row) throw new AppError("That user was not found.")
+      if ((row.full_name ?? "") === fullName) continue
+      update.run(fullName, now, id)
+    }
+  })
+  return listUsers()
+}
+
+function deleteUser(id) {
+  id = requireId(id, "User")
+  const result = requireDb().prepare("DELETE FROM users WHERE id = ?").run(id)
+  if (result.changes !== 1) throw new AppError("That user was not found.")
+  return null
+}
+
 function deleteIssue(id) {
   id = requireId(id, "Issue")
   const result = requireDb().prepare("DELETE FROM issues WHERE id = ?").run(id)
@@ -1079,4 +1109,6 @@ module.exports = {
   deleteIssue,
   ensureUser,
   listUsers,
+  saveUserNames,
+  deleteUser,
 }

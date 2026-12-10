@@ -364,6 +364,36 @@ test("a user is recorded once, without a full name, the first time they are seen
     db.openDatabase(file)
     assert.equal(db.listUsers().length, 2)
     assert.equal(db.listUsers()[0].fullName, "")
+
+    const named = db.saveUserNames([{ id: ada.id, fullName: "Ada Lovelace" }])
+    assert.equal(named.find((user) => user.id === ada.id).fullName, "Ada Lovelace")
+    const unchanged = db.listUsers().find((user) => user.id === ada.id)
+    const skipped = db.saveUserNames([{ id: ada.id, fullName: "Ada Lovelace" }])
+    assert.equal(
+      skipped.find((user) => user.id === ada.id).updatedAt,
+      unchanged.updatedAt
+    )
+    const cleared = db.saveUserNames([{ id: ada.id, fullName: "   " }])
+    assert.equal(cleared.find((user) => user.id === ada.id).fullName, "")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const project = db.createProject("Panel")
+    const issue = db.createIssue({
+      projectId: project.id,
+      name: "Seal fault",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "4",
+      typeId: bug.id,
+    })
+    db.claimIssue(issue.id, "ada")
+    db.deleteUser(grace.id)
+    assert.equal(
+      db.listUsers().some((user) => user.id === grace.id),
+      false
+    )
+    assert.equal(db.listIssues(project.id)[0].claimedBy, "ada")
+    assert.throws(() => db.deleteUser(grace.id), /not found/)
   } finally {
     db.closeDatabase()
     rmSync(dir, { recursive: true, force: true })

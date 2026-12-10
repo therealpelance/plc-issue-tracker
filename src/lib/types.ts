@@ -109,6 +109,10 @@ export type IssueHubApi = {
   onOpenUsers: (callback: () => void) => () => void
   listUsers: () => Promise<ApiResult<AppUser[]>>
   userAccess: () => Promise<ApiResult<UserAccess>>
+  saveUsers: (
+    users: { id: string; fullName: string }[]
+  ) => Promise<ApiResult<AppUser[]>>
+  deleteUser: (id: string) => Promise<ApiResult<AppUser[]>>
   listProjects: () => Promise<ApiResult<Project[]>>
   createProject: (name: string) => Promise<ApiResult<Project>>
   renameProject: (id: string, name: string) => Promise<ApiResult<Project>>

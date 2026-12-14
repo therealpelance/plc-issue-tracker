@@ -107,6 +107,7 @@ export type IssueHubApi = {
   onOpenSettings: (callback: () => void) => () => void
   onOpenAppearance: (callback: () => void) => () => void
   onOpenUsers: (callback: () => void) => () => void
+  onOpenHelp: (callback: () => void) => () => void
   listUsers: () => Promise<ApiResult<AppUser[]>>
   userAccess: () => Promise<ApiResult<UserAccess>>
   saveUsers: (

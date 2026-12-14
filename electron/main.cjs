@@ -423,6 +423,10 @@ function installMenu() {
       label: "Help",
       submenu: [
         {
+          label: "How to use IssueHub",
+          click: () => mainWindow?.webContents.send("help:open"),
+        },
+        {
           label: "Database settings",
           click: () => mainWindow?.webContents.send("settings:open"),
         },

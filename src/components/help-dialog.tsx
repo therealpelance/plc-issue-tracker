@@ -123,9 +123,10 @@ export function HelpDialog({
           <section className="space-y-2">
             <h2 className="font-medium">Programs, routines, and types</h2>
             <p>
-              Program and routine lists start empty for each new project. Add
-              the names that project uses. Those names then appear on every
-              issue in that project, and only that project.
+              Program and routine lists start empty for each new project. Each
+              routine belongs to one program. On an issue, the routine list
+              shows only the routines for the program you selected. With no
+              program selected, that list is empty.
             </p>
             <p>
               The gear on a project opens its settings. You can store the

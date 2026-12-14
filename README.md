@@ -2,7 +2,7 @@
 
 IssueHub is an issue tracker for PLC logic. The database is one file in a shared folder on the company server. Every computer with IssueHub installed opens that file. Nobody has to leave the app running for the others to use it.
 
-Projects, issues, programs, and routines live in that file. Each project starts with empty program and routine lists. Names you add are available on every issue in that project, and only that project. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
+Projects, issues, programs, and routines live in that file. Each project starts with empty program and routine lists. Each routine belongs to one program, and an issue lists only the routines for the program you pick. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
 
 The gear on a project stores the path to a Studio 5000 `.ACD` file and can import that file's program and routine names. Import runs only on a Windows computer that has Studio 5000 version 31 or later and the Logix Designer SDK. IssueHub does not include the SDK. Other computers use the names saved in the shared database.
 
@@ -59,7 +59,7 @@ The `issuehub` command uses the same database file the app opens. Repeat `--data
 ```bash
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add project "Line 3 Packer"
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add program --project "Line 3 Packer" MainProgram
-npm run issuehub -- --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" AutoCycle
+npm run issuehub -- --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" --program MainProgram AutoCycle
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite add issue --project "Line 3 Packer" \
   --name "Conveyor will not restart" --program MainProgram --routine AutoCycle --rung 14
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite list issues --project "Line 3 Packer"
@@ -67,7 +67,7 @@ npm run issuehub -- --database /mnt/plc/issuehub.sqlite list programs --project 
 npm run issuehub -- --database /mnt/plc/issuehub.sqlite list routines --project "Line 3 Packer"
 ```
 
-A project is matched by its name. A program or routine used on an issue has to be added to that project first. The issue type defaults to Bug, and the priority defaults to Medium. `--due` takes `MM/DD/YYYY`. Run `npm run issuehub -- --help` for the full list.
+A project is matched by its name. A program or routine used on an issue has to be added to that project first. A routine is added to one program. If the same routine name exists in more than one program, pass `--program` with the issue. The issue type defaults to Bug, and the priority defaults to Medium. `--due` takes `MM/DD/YYYY`. Run `npm run issuehub -- --help` for the full list.
 
 ## Checks
 

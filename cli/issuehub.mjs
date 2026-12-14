@@ -12,7 +12,7 @@ const HELP = `IssueHub adds projects, programs, routines, and issues to the shar
 Usage
   issuehub --database <file> add project <name>
   issuehub --database <file> add program --project <project> <name>
-  issuehub --database <file> add routine --project <project> <name>
+  issuehub --database <file> add routine --project <project> --program <program> <name>
   issuehub --database <file> add issue --project <project> --name <name> [options]
   issuehub --database <file> list issues --project <project>
   issuehub --database <file> list programs --project <project>
@@ -24,7 +24,7 @@ Set ISSUEHUB_DATABASE to avoid repeating --database.
 Issue options
   --description <text>
   --program <name>     A program already on that project
-  --routine <name>     A routine already on that project
+  --routine <name>     A routine in that program. If the name exists once on the project, --program can be omitted
   --rung <number>
   --type <name>        Bug, New feature, or Change. Defaults to Bug
   --priority <level>   Low, Medium, High, or Critical. Defaults to Medium
@@ -33,7 +33,7 @@ Issue options
 Examples
   issuehub --database /mnt/plc/issuehub.sqlite add project "Line 3 Packer"
   issuehub --database /mnt/plc/issuehub.sqlite add program --project "Line 3 Packer" MainProgram
-  issuehub --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" AutoCycle
+  issuehub --database /mnt/plc/issuehub.sqlite add routine --project "Line 3 Packer" --program MainProgram AutoCycle
   issuehub --database /mnt/plc/issuehub.sqlite add issue --project "Line 3 Packer" \\
     --name "Conveyor will not restart" --program MainProgram --routine AutoCycle --rung 14
   issuehub --database /mnt/plc/issuehub.sqlite list issues --project "Line 3 Packer"
@@ -105,6 +105,9 @@ function listOptions(command, label) {
   for (const option of options) {
     console.log("")
     console.log(option.name)
+    if (label === "routine") {
+      console.log(`  program: ${option.programName ?? "(none)"}`)
+    }
     console.log(`  id: ${option.id}`)
   }
 }
@@ -150,9 +153,18 @@ function addProgram(command) {
 
 function addRoutine(command) {
   const project = requireProject(command)
+  if (!command.program) throw new Error("Pass the program with --program.")
+  const program = findNamed(
+    db.listPrograms(project.id),
+    command.program,
+    "program",
+    project.name
+  )
   const name = requiredName(command, "Pass the routine name.")
-  const routine = db.createRoutine(project.id, name)
-  console.log(`Added routine "${routine.name}" to "${project.name}"`)
+  const routine = db.createRoutine(project.id, program.id, name)
+  console.log(
+    `Added routine "${routine.name}" to program "${program.name}" on "${project.name}"`
+  )
   console.log(`id: ${routine.id}`)
 }
 
@@ -165,7 +177,7 @@ function addIssue(command) {
     ? findNamed(programs, command.program, "program", project.name)
     : null
   const routine = command.routine
-    ? findNamed(routines, command.routine, "routine", project.name)
+    ? findRoutine(routines, command.routine, program, project.name)
     : null
   const type = findType(command.type)
   const issue = db.createIssue(
@@ -209,6 +221,34 @@ function findProject(token) {
     `More than one project is named "${token}". Pass one of these ids with --project:\n${matches
       .map((project) => `${project.id}  ${project.name}`)
       .join("\n")}`
+  )
+}
+
+function findRoutine(routines, token, program, projectName) {
+  const byId = routines.find((routine) => routine.id === token)
+  if (byId) {
+    if (program && byId.programId !== program.id) {
+      throw new Error(
+        `Routine "${byId.name}" is not in program "${program.name}".`
+      )
+    }
+    return byId
+  }
+  const named = routines.filter((routine) => sameName(routine.name, token))
+  const scoped = program
+    ? named.filter((routine) => routine.programId === program.id)
+    : named
+  if (scoped.length === 1) return scoped[0]
+  if (program && scoped.length === 0) {
+    throw new Error(`No routine named "${token}" in program "${program.name}".`)
+  }
+  if (scoped.length === 0) {
+    throw new Error(
+      `No routine named "${token}" on "${projectName}". Add it before using it on an issue.`
+    )
+  }
+  throw new Error(
+    `More than one routine is named "${token}". Pass --program so IssueHub knows which one.`
   )
 }
 

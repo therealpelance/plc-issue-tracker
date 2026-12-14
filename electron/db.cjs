@@ -124,9 +124,10 @@ function migrate(db) {
     CREATE TABLE IF NOT EXISTS routines (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      program_id TEXT REFERENCES programs(id) ON DELETE RESTRICT,
       name TEXT NOT NULL COLLATE NOCASE,
       created_at TEXT NOT NULL,
-      UNIQUE (project_id, name)
+      UNIQUE (project_id, program_id, name)
     );
 
     CREATE TABLE IF NOT EXISTS issue_types (
@@ -177,6 +178,46 @@ function migrate(db) {
   ensureColumn(db, "projects", "folder_id", "TEXT")
   ensureColumn(db, "projects", "acd_path", "TEXT")
   ensureColumn(db, "folders", "kind", "TEXT NOT NULL DEFAULT 'user'")
+  migrateRoutinePrograms(db)
+}
+
+function migrateRoutinePrograms(db) {
+  const columns = db.prepare("PRAGMA table_info(routines)").all()
+  if (!columns.some((row) => row.name === "program_id")) {
+    db.exec("PRAGMA foreign_keys = OFF")
+    db.exec("BEGIN")
+    try {
+      db.exec(`
+        CREATE TABLE routines_next (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          program_id TEXT REFERENCES programs(id) ON DELETE RESTRICT,
+          name TEXT NOT NULL COLLATE NOCASE,
+          created_at TEXT NOT NULL,
+          UNIQUE (project_id, program_id, name)
+        );
+        INSERT INTO routines_next (id, project_id, program_id, name, created_at)
+          SELECT id, project_id, NULL, name, created_at FROM routines;
+        DROP TABLE routines;
+        ALTER TABLE routines_next RENAME TO routines;
+        CREATE INDEX routines_project_idx ON routines (project_id);
+      `)
+      db.exec("COMMIT")
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK")
+      } catch {
+        // The transaction may already be closed.
+      }
+      throw error
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON")
+    }
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS routines_unassigned_name_idx
+      ON routines (project_id, name) WHERE program_id IS NULL
+  `)
 }
 
 function ensureColumn(db, table, column, definition) {
@@ -597,15 +638,24 @@ function importProjectNames(projectId, names) {
     throw new AppError("That Logix project did not return any names.")
   }
   const programs = uniqueImportedNames(names.programs)
-  const routines = uniqueImportedNames(names.routines)
+  const routines = uniqueImportedRoutines(names.routines)
   let programsAdded = 0
   let routinesAdded = 0
   withTransaction(() => {
     for (const name of programs) {
       if (addImportedName("programs", projectId, name, "Program")) programsAdded += 1
     }
-    for (const name of routines) {
-      if (addImportedName("routines", projectId, name, "Routine")) routinesAdded += 1
+    for (const routine of routines) {
+      let program = requireDb()
+        .prepare(
+          "SELECT id FROM programs WHERE project_id = ? AND name = ? COLLATE NOCASE"
+        )
+        .get(projectId, routine.program)
+      if (!program) {
+        program = { id: createProgram(projectId, routine.program).id }
+        programsAdded += 1
+      }
+      if (addImportedRoutine(projectId, program.id, routine.name)) routinesAdded += 1
     }
   })
   return {
@@ -617,6 +667,45 @@ function importProjectNames(projectId, names) {
   }
 }
 
+function addImportedRoutine(projectId, programId, name) {
+  const existing = requireDb()
+    .prepare(
+      `SELECT id FROM routines
+       WHERE project_id = ? AND program_id = ? AND name = ? COLLATE NOCASE`
+    )
+    .get(projectId, programId, name)
+  if (existing) return false
+  createRoutine(projectId, programId, name)
+  return true
+}
+
+function uniqueImportedRoutines(values) {
+  if (values === undefined || values === null) return []
+  if (!Array.isArray(values)) {
+    throw new AppError("That Logix project did not return any names.")
+  }
+  const routines = []
+  const seen = new Set()
+  for (const value of values) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue
+    const program = cleanImportedName(value.program)
+    const name = cleanImportedName(value.name)
+    if (!program || !name) continue
+    const key = `${program.toLocaleLowerCase()}\0${name.toLocaleLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    routines.push({ program, name })
+  }
+  return routines
+}
+
+function cleanImportedName(value) {
+  if (typeof value !== "string") return ""
+  const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
+  if (!name || name.length > LIMITS.optionName) return ""
+  return name
+}
+
 function uniqueImportedNames(values) {
   if (values === undefined || values === null) return []
   if (!Array.isArray(values)) {
@@ -625,9 +714,8 @@ function uniqueImportedNames(values) {
   const names = []
   const seen = new Set()
   for (const value of values) {
-    if (typeof value !== "string") continue
-    const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
-    if (!name || name.length > LIMITS.optionName) continue
+    const name = cleanImportedName(value)
+    if (!name) continue
     const key = name.toLocaleLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
@@ -642,8 +730,8 @@ function deleteProject(id) {
   withTransaction(() => {
     const db = requireDb()
     db.prepare("DELETE FROM issues WHERE project_id = ?").run(id)
-    db.prepare("DELETE FROM programs WHERE project_id = ?").run(id)
     db.prepare("DELETE FROM routines WHERE project_id = ?").run(id)
+    db.prepare("DELETE FROM programs WHERE project_id = ?").run(id)
     db.prepare("DELETE FROM projects WHERE id = ?").run(id)
   })
   return null
@@ -730,19 +818,124 @@ function renameProgram(id, name) {
 }
 
 function deleteProgram(id) {
-  return deleteNamed("programs", "program_id", id, "Program")
+  id = requireId(id, "Program")
+  const row = requireDb().prepare("SELECT id FROM programs WHERE id = ?").get(id)
+  if (!row) throw new AppError("That program was not found.")
+  const used = countOf("SELECT COUNT(*) AS n FROM issues WHERE program_id = ?", id)
+  if (used > 0) {
+    const noun = used === 1 ? "issue still uses" : "issues still use"
+    throw new AppError(
+      `${used} ${noun} this program. Change those issues first.`
+    )
+  }
+  const owned = countOf("SELECT COUNT(*) AS n FROM routines WHERE program_id = ?", id)
+  if (owned > 0) {
+    const noun = owned === 1 ? "routine still belongs" : "routines still belong"
+    throw new AppError(
+      `${owned} ${noun} to this program. Delete or reassign them first.`
+    )
+  }
+  requireDb().prepare("DELETE FROM programs WHERE id = ?").run(id)
+  return null
 }
 
 function listRoutines(projectId) {
-  return listNamed("routines", projectId)
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  const rows = requireDb()
+    .prepare(
+      `SELECT r.id, r.name, r.program_id, p.name AS program_name
+       FROM routines r
+       LEFT JOIN programs p ON p.id = r.program_id
+       WHERE r.project_id = ?
+       ORDER BY CASE WHEN r.program_id IS NULL THEN 0 ELSE 1 END,
+         p.name COLLATE NOCASE, r.name COLLATE NOCASE`
+    )
+    .all(projectId)
+  return rows.map(mapRoutine)
 }
 
-function createRoutine(projectId, name) {
-  return createNamed("routines", projectId, name, "Routine")
+function createRoutine(projectId, programId, name) {
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  programId = requireId(programId, "Program")
+  assertBelongs("programs", programId, projectId, "program")
+  name = cleanName(name, "Routine", LIMITS.optionName)
+  const existing = countOf(
+    "SELECT COUNT(*) AS n FROM routines WHERE project_id = ?",
+    projectId
+  )
+  if (existing >= LIMITS.optionsPerProject) {
+    throw new AppError(`This project already has ${LIMITS.optionsPerProject} routines.`)
+  }
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  try {
+    requireDb()
+      .prepare(
+        `INSERT INTO routines (id, project_id, program_id, name, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(id, projectId, programId, name, now)
+  } catch (error) {
+    throw mapUnique(error, "That routine is already in this program.")
+  }
+  return routineById(id)
 }
 
 function renameRoutine(id, name) {
-  return renameNamed("routines", id, name, "Routine")
+  id = requireId(id, "Routine")
+  name = cleanName(name, "Routine", LIMITS.optionName)
+  const row = requireDb().prepare("SELECT id FROM routines WHERE id = ?").get(id)
+  if (!row) throw new AppError("That routine was not found.")
+  try {
+    requireDb().prepare("UPDATE routines SET name = ? WHERE id = ?").run(name, id)
+  } catch (error) {
+    throw mapUnique(error, "That routine is already in this program.")
+  }
+  return routineById(id)
+}
+
+function assignRoutine(id, programId) {
+  id = requireId(id, "Routine")
+  programId = requireId(programId, "Program")
+  const routine = requireDb()
+    .prepare("SELECT id, project_id, program_id FROM routines WHERE id = ?")
+    .get(id)
+  if (!routine) throw new AppError("That routine was not found.")
+  assertBelongs("programs", programId, routine.project_id, "program")
+  if (routine.program_id === programId) return routineById(id)
+  try {
+    requireDb()
+      .prepare("UPDATE routines SET program_id = ? WHERE id = ?")
+      .run(programId, id)
+  } catch (error) {
+    throw mapUnique(error, "That routine is already in this program.")
+  }
+  return routineById(id)
+}
+
+function mapRoutine(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    builtin: false,
+    programId: row.program_id,
+    programName: row.program_name ?? null,
+  }
+}
+
+function routineById(id) {
+  const row = requireDb()
+    .prepare(
+      `SELECT r.id, r.name, r.program_id, p.name AS program_name
+       FROM routines r
+       LEFT JOIN programs p ON p.id = r.program_id
+       WHERE r.id = ?`
+    )
+    .get(id)
+  if (!row) throw new AppError("That routine was not found.")
+  return mapRoutine(row)
 }
 
 function deleteRoutine(id) {
@@ -930,7 +1123,18 @@ function readIssueInput(input, existingProjectId) {
   const priority = cleanPriority(input.priority)
   const dueDate = cleanDueDate(input.dueDate)
   if (programId) assertBelongs("programs", programId, projectId, "program")
-  if (routineId) assertBelongs("routines", routineId, projectId, "routine")
+  if (routineId) {
+    assertBelongs("routines", routineId, projectId, "routine")
+    const routine = requireDb()
+      .prepare("SELECT program_id FROM routines WHERE id = ?")
+      .get(routineId)
+    if (!routine.program_id) {
+      throw new AppError("That routine is not assigned to a program yet.")
+    }
+    if (routine.program_id !== programId) {
+      throw new AppError("That routine is not in the selected program.")
+    }
+  }
   const type = requireDb()
     .prepare("SELECT id FROM issue_types WHERE id = ?")
     .get(typeId)
@@ -1203,6 +1407,7 @@ module.exports = {
   listRoutines,
   createRoutine,
   renameRoutine,
+  assignRoutine,
   deleteRoutine,
   listTypes,
   createType,

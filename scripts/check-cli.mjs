@@ -55,6 +55,8 @@ test("the cli adds records and lists the issues on a project", () => {
       "routine",
       "--project",
       "Line 3 Packer",
+      "--program",
+      "MainProgram",
       "AutoCycle",
     ])
     assert.equal(routine.status, 0, routine.stderr)
@@ -142,6 +144,7 @@ test("the cli adds records and lists the issues on a project", () => {
     assert.equal(routines.status, 0, routines.stderr)
     assert.match(routines.stdout, /1 routine on "Line 3 Packer"/)
     assert.match(routines.stdout, /AutoCycle/)
+    assert.match(routines.stdout, /program: MainProgram/)
     const noPrograms = run([
       "--database",
       file,

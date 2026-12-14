@@ -989,7 +989,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
                   label="Routine"
                   value={routineFilter}
                   onChange={setRoutineFilter}
-                  options={routines}
+                  options={routines.map((routine) => ({
+                    ...routine,
+                    name: routineFilterLabel(routine, routines),
+                  }))}
                 />
               ) : null}
               <div className="ml-4 flex items-center gap-2">
@@ -1237,12 +1240,18 @@ function Tracker({ api }: { api: IssueHubApi }) {
       {routinesOpen && project ? (
         <OptionsDialog
           title={`Routines for ${project.name}`}
-          description="These names are available on every issue in this project. Other projects keep their own lists, and a new project starts with none."
+          description="Each routine belongs to one program. An issue lists only the routines for the program you pick. Routines saved before that change stay here until you assign a program."
           placeholder="Routine name"
           options={routines}
+          programs={programs}
           onOpenChange={setRoutinesOpen}
-          onCreate={async (name) => {
-            await unwrap(api.createRoutine(project.id, name))
+          onCreate={async (name, programId) => {
+            if (!programId) throw new Error("Choose a program first.")
+            await unwrap(api.createRoutine(project.id, programId, name))
+            refresh()
+          }}
+          onAssignProgram={async (id, programId) => {
+            await unwrap(api.assignRoutine(id, programId))
             refresh()
           }}
           onRename={async (id, name) => {
@@ -1582,6 +1591,18 @@ function ClaimsView({
       </div>
     </>
   )
+}
+
+function routineFilterLabel(routine: NamedOption, routines: NamedOption[]) {
+  const sameName = routines.filter(
+    (item) =>
+      item.name.localeCompare(routine.name, undefined, { sensitivity: "accent" }) ===
+      0
+  )
+  if (sameName.length < 2) return routine.name
+  return routine.programName
+    ? `${routine.programName} · ${routine.name}`
+    : `${routine.name} (no program)`
 }
 
 function FilterSelect({

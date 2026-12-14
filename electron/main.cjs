@@ -327,11 +327,15 @@ function registerHandlers() {
   handle("routines:list", (payload) => db.listRoutines(payloadOf(payload).projectId))
   handle("routines:create", (payload) => {
     const body = payloadOf(payload)
-    return db.createRoutine(body.projectId, body.name)
+    return db.createRoutine(body.projectId, body.programId, body.name)
   })
   handle("routines:rename", (payload) => {
     const body = payloadOf(payload)
     return db.renameRoutine(body.id, body.name)
+  })
+  handle("routines:assign", (payload) => {
+    const body = payloadOf(payload)
+    return db.assignRoutine(body.id, body.programId)
   })
   handle("routines:delete", (payload) => db.deleteRoutine(payloadOf(payload).id))
 

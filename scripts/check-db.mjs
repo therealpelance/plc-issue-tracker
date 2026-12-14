@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { calendarDay, dueAttention } from "../src/lib/dates.ts"
 import { mkdtempSync, rmSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -76,7 +77,7 @@ test("projects keep their own programs and routines, types are global", () => {
     assert.deepEqual(db.listRoutines(packer.id), [])
 
     const program = db.createProgram(packer.id, "MainProgram")
-    const routine = db.createRoutine(packer.id, "AutoCycle")
+    const routine = db.createRoutine(packer.id, program.id, "AutoCycle")
     assert.throws(
       () => db.createProgram(packer.id, " mainprogram "),
       /already on this project/
@@ -137,6 +138,29 @@ test("projects keep their own programs and routines, types are global", () => {
     assert.equal(scheduled.dueDate, "2026-12-09")
 
     assert.throws(() => db.deleteProgram(program.id), /still uses this program/)
+    const alarm = db.createProgram(packer.id, "Alarm")
+    const alarmRoutine = db.createRoutine(packer.id, alarm.id, "AutoCycle")
+    assert.notEqual(alarmRoutine.id, routine.id)
+    assert.throws(
+      () =>
+        db.updateIssue(
+          issue.id,
+          {
+            name: issue.name,
+            description: issue.description,
+            programId: program.id,
+            routineId: alarmRoutine.id,
+            rung: issue.rung,
+            typeId: issue.typeId,
+            status: issue.status,
+            priority: "medium",
+            dueDate: null,
+          },
+          "ada"
+        ),
+      /not in the selected program/
+    )
+    assert.throws(() => db.deleteProgram(alarm.id), /still belongs/)
     assert.throws(() => db.deleteType(bug.id), /stay available/)
     assert.throws(() => db.renameType(bug.id, "Defect"), /stay as they are/)
 
@@ -556,6 +580,96 @@ test("a database file keeps issues after it is closed", () => {
       db.listTypes().map((type) => type.name),
       ["Bug", "New feature", "Change"]
     )
+    db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("an older database keeps routines until each one is assigned to a program", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-routines-"))
+  const file = join(dir, "old.sqlite")
+  const raw = new DatabaseSync(file)
+  raw.exec(`
+    CREATE TABLE projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE programs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE (project_id, name)
+    );
+    CREATE TABLE routines (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE (project_id, name)
+    );
+    CREATE TABLE issues (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      program_id TEXT,
+      routine_id TEXT,
+      rung TEXT NOT NULL DEFAULT '',
+      type_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO projects (id, name, created_at, updated_at)
+      VALUES ('p1', 'Packer', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO programs (id, project_id, name, created_at)
+      VALUES ('prog1', 'p1', 'MainProgram', '2026-01-01T00:00:00.000Z');
+    INSERT INTO routines (id, project_id, name, created_at)
+      VALUES ('r1', 'p1', 'AutoCycle', '2026-01-01T00:00:00.000Z');
+    INSERT INTO issues (
+      id, project_id, name, description, program_id, routine_id, rung, type_id,
+      status, created_at, updated_at
+    ) VALUES (
+      'i1', 'p1', 'Old fault', '', 'prog1', 'r1', '', 'type-bug',
+      'open', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+    );
+  `)
+  raw.close()
+  try {
+    db.openDatabase(file)
+    const [routine] = db.listRoutines("p1")
+    assert.equal(routine.id, "r1")
+    assert.equal(routine.programId, null)
+    assert.equal(routine.name, "AutoCycle")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    assert.throws(
+      () =>
+        db.updateIssue(
+          "i1",
+          {
+            name: "Old fault",
+            description: "",
+            programId: "prog1",
+            routineId: "r1",
+            rung: "",
+            typeId: bug.id,
+            status: "open",
+          },
+          "ada"
+        ),
+      /not assigned to a program/
+    )
+    const assigned = db.assignRoutine("r1", "prog1")
+    assert.equal(assigned.programId, "prog1")
+    assert.equal(assigned.programName, "MainProgram")
+    const kept = db.listIssues("p1").find((item) => item.id === "i1")
+    assert.equal(kept.routineName, "AutoCycle")
+    assert.equal(kept.programName, "MainProgram")
     db.closeDatabase()
   } finally {
     db.closeDatabase()

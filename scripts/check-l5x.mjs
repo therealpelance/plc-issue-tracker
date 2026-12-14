@@ -20,6 +20,7 @@ const SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
       <Program Name="Alarm &amp; Status">
         <Routines>
           <Routine Name="AlarmRoutine"/>
+          <Routine Name="MainRoutine"/>
         </Routines>
       </Program>
     </Programs>
@@ -36,7 +37,12 @@ const SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
 test("an L5X export yields program and routine names, not add-on instruction logic", () => {
   const names = parseL5xNames(SAMPLE)
   assert.deepEqual(names.programs, ["MainProgram", "Alarm & Status"])
-  assert.deepEqual(names.routines, ["MainRoutine", "Fault", "AlarmRoutine"])
+  assert.deepEqual(names.routines, [
+    { program: "MainProgram", name: "MainRoutine" },
+    { program: "MainProgram", name: "Fault" },
+    { program: "Alarm & Status", name: "AlarmRoutine" },
+    { program: "Alarm & Status", name: "MainRoutine" },
+  ])
 })
 
 test("a project remembers its ACD path and gains imported names once", () => {
@@ -49,7 +55,16 @@ test("a project remembers its ACD path and gains imported names once", () => {
     assert.throws(() => db.setProjectAcd(project.id, "C:\\plc\\notes.txt"), /\.ACD/)
     const first = db.importProjectNames(project.id, parseL5xNames(SAMPLE))
     assert.equal(first.programsAdded, 2)
-    assert.equal(first.routinesAdded, 3)
+    assert.equal(first.routinesAdded, 4)
+    const imported = db.listRoutines(project.id)
+    assert.equal(
+      imported.filter((item) => item.name === "MainRoutine").length,
+      2
+    )
+    assert.equal(
+      imported.find((item) => item.name === "Fault")?.programName,
+      "MainProgram"
+    )
     assert.deepEqual(
       db.listPrograms(project.id).map((item) => item.name),
       ["Alarm & Status", "MainProgram"]

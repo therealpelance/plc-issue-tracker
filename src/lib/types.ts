@@ -35,6 +35,8 @@ export type NamedOption = {
   id: string
   name: string
   builtin: boolean
+  programId?: string | null
+  programName?: string | null
 }
 
 export type IssueStatus = "open" | "resolved"
@@ -151,9 +153,14 @@ export type IssueHubApi = {
   listRoutines: (projectId: string) => Promise<ApiResult<NamedOption[]>>
   createRoutine: (
     projectId: string,
+    programId: string,
     name: string
   ) => Promise<ApiResult<NamedOption>>
   renameRoutine: (id: string, name: string) => Promise<ApiResult<NamedOption>>
+  assignRoutine: (
+    id: string,
+    programId: string
+  ) => Promise<ApiResult<NamedOption>>
   deleteRoutine: (id: string) => Promise<ApiResult<null>>
   listTypes: () => Promise<ApiResult<NamedOption[]>>
   createType: (name: string) => Promise<ApiResult<NamedOption>>

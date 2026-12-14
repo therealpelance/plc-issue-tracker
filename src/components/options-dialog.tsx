@@ -20,6 +20,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { messageOf } from "@/lib/format"
 import type { NamedOption } from "@/lib/types"
 
@@ -28,23 +35,31 @@ export function OptionsDialog({
   description,
   placeholder,
   options,
+  programs,
   onOpenChange,
   onCreate,
   onRename,
   onDelete,
+  onAssignProgram,
 }: {
   title: string
   description: string
   placeholder: string
   options: NamedOption[]
+  programs?: NamedOption[]
   onOpenChange: (open: boolean) => void
-  onCreate: (name: string) => Promise<void>
+  onCreate: (name: string, programId?: string) => Promise<void>
   onRename: (id: string, name: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
+  onAssignProgram?: (id: string, programId: string) => Promise<void>
 }) {
   const [name, setName] = useState("")
+  const [programId, setProgramId] = useState(programs?.[0]?.id ?? "")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const selectedProgram = programs?.some((program) => program.id === programId)
+    ? programId
+    : (programs?.[0]?.id ?? "")
 
   async function add(event: FormEvent) {
     event.preventDefault()
@@ -53,10 +68,14 @@ export function OptionsDialog({
       setError("Enter a name first.")
       return
     }
+    if (programs && !selectedProgram) {
+      setError("Add a program before adding a routine.")
+      return
+    }
     setPending(true)
     setError(null)
     try {
-      await onCreate(trimmed)
+      await onCreate(trimmed, programs ? selectedProgram : undefined)
       setName("")
     } catch (caught) {
       setError(messageOf(caught))
@@ -72,18 +91,38 @@ export function OptionsDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={add} className="flex gap-2">
-          <Input
-            value={name}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            maxLength={80}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <Button type="submit" disabled={pending}>
-            Add
-          </Button>
-        </form>
+        {programs && programs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Add a program before adding a routine.
+          </p>
+        ) : (
+          <form onSubmit={add} className="flex gap-2">
+            {programs ? (
+              <Select value={selectedProgram} onValueChange={setProgramId}>
+                <SelectTrigger className="w-40" aria-label="Program">
+                  <SelectValue placeholder="Program" />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {programs.map((program) => (
+                    <SelectItem key={program.id} value={program.id}>
+                      {program.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <Input
+              value={name}
+              placeholder={placeholder}
+              aria-label={placeholder}
+              maxLength={80}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <Button type="submit" disabled={pending}>
+              Add
+            </Button>
+          </form>
+        )}
         {error ? (
           <p className="text-sm text-destructive" role="alert">
             {error}
@@ -99,8 +138,10 @@ export function OptionsDialog({
               <OptionRow
                 key={option.id}
                 option={option}
+                programs={programs}
                 onRename={onRename}
                 onDelete={onDelete}
+                onAssignProgram={onAssignProgram}
               />
             ))
           )}
@@ -112,12 +153,16 @@ export function OptionsDialog({
 
 function OptionRow({
   option,
+  programs,
   onRename,
   onDelete,
+  onAssignProgram,
 }: {
   option: NamedOption
+  programs?: NamedOption[]
   onRename: (id: string, name: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
+  onAssignProgram?: (id: string, programId: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(option.name)
@@ -137,6 +182,19 @@ function OptionRow({
     try {
       await onRename(option.id, trimmed)
       setEditing(false)
+    } catch (caught) {
+      setError(messageOf(caught))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function assign(programId: string) {
+    if (!onAssignProgram) return
+    setPending(true)
+    setError(null)
+    try {
+      await onAssignProgram(option.id, programId)
     } catch (caught) {
       setError(messageOf(caught))
     } finally {
@@ -187,8 +245,15 @@ function OptionRow({
         </form>
       ) : (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {option.name}
+          <span className="min-w-0 flex-1 truncate">
+            {option.programName ? (
+              <span className="text-muted-foreground">
+                {option.programName} ·{" "}
+              </span>
+            ) : option.programId === null ? (
+              <span className="text-muted-foreground">No program · </span>
+            ) : null}
+            <span className="font-medium">{option.name}</span>
           </span>
           {option.builtin ? (
             <span className="text-xs text-muted-foreground">Built in</span>
@@ -216,6 +281,27 @@ function OptionRow({
           )}
         </div>
       )}
+      {onAssignProgram && option.programId === null && programs && programs.length > 0 ? (
+        <div className="pt-2">
+          <Select
+            disabled={pending}
+            onValueChange={(value) => {
+              void assign(value)
+            }}
+          >
+            <SelectTrigger className="w-full" aria-label={`Assign ${option.name} to a program`}>
+              <SelectValue placeholder="Assign to a program" />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {programs.map((program) => (
+                <SelectItem key={program.id} value={program.id}>
+                  {program.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
       {error ? (
         <p className="pt-1 text-xs text-destructive" role="alert">
           {error}

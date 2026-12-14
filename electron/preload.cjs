@@ -56,9 +56,11 @@ contextBridge.exposeInMainWorld("issuehub", {
   renameProgram: (id, name) => invoke("programs:rename", { id, name }),
   deleteProgram: (id) => invoke("programs:delete", { id }),
   listRoutines: (projectId) => invoke("routines:list", { projectId }),
-  createRoutine: (projectId, name) =>
-    invoke("routines:create", { projectId, name }),
+  createRoutine: (projectId, programId, name) =>
+    invoke("routines:create", { projectId, programId, name }),
   renameRoutine: (id, name) => invoke("routines:rename", { id, name }),
+  assignRoutine: (id, programId) =>
+    invoke("routines:assign", { id, programId }),
   deleteRoutine: (id) => invoke("routines:delete", { id }),
   listTypes: () => invoke("types:list"),
   createType: (name) => invoke("types:create", { name }),

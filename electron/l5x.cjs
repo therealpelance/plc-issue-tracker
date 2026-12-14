@@ -13,6 +13,7 @@ function parseL5xNames(xml) {
   const routines = []
   const seenPrograms = new Set()
   const seenRoutines = new Set()
+  const programStack = []
   let programDepth = 0
   let aoiDepth = 0
   const tags =
@@ -32,18 +33,34 @@ function parseL5xNames(xml) {
     }
     if (local === "Program") {
       if (closing) {
-        programDepth = Math.max(0, programDepth - 1)
+        if (programDepth > 0) {
+          programDepth -= 1
+          programStack.pop()
+        }
         continue
       }
-      if (aoiDepth === 0) remember(programs, seenPrograms, attribute(match[2], "Name"))
-      if (!selfClosing) programDepth += 1
+      const name = attribute(match[2], "Name")
+      if (aoiDepth === 0) remember(programs, seenPrograms, name)
+      if (!selfClosing) {
+        programDepth += 1
+        programStack.push(aoiDepth === 0 ? name : "")
+      }
       continue
     }
-    if (local === "Routine" && !closing && programDepth > 0 && aoiDepth === 0) {
-      remember(routines, seenRoutines, attribute(match[2], "Name"))
+    if (local === "Routine" && !closing && aoiDepth === 0) {
+      const program = programStack.at(-1) || ""
+      rememberRoutine(routines, seenRoutines, program, attribute(match[2], "Name"))
     }
   }
   return { programs, routines }
+}
+
+function rememberRoutine(list, seen, program, name) {
+  if (!program || !name) return
+  const key = `${program.toLocaleLowerCase()}\0${name.toLocaleLowerCase()}`
+  if (seen.has(key)) return
+  seen.add(key)
+  list.push({ program, name })
 }
 
 function remember(list, seen, name) {

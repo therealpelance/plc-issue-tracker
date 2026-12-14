@@ -123,9 +123,26 @@ export function IssueDialog({
   const programValue = programs.some((item) => item.id === programId)
     ? programId
     : "none"
-  const routineValue = routines.some((item) => item.id === routineId)
-    ? routineId
-    : "none"
+  const routineChoices =
+    programValue === "none"
+      ? []
+      : routines.filter((item) => item.programId === programValue)
+  const storedRoutine = routines.find((item) => item.id === routineId)
+  const routineInProgram = routineChoices.some((item) => item.id === routineId)
+  const storedRoutineOutsideProgram = Boolean(
+    storedRoutine && !routineInProgram
+  )
+  const routineOptions =
+    storedRoutine && !routineInProgram
+      ? [
+          ...routineChoices,
+          {
+            ...storedRoutine,
+            name: `${storedRoutine.name} (not in this program)`,
+          },
+        ]
+      : routineChoices
+  const routineSelectValue = storedRoutine ? storedRoutine.id : "none"
   const typeValue = types.some((item) => item.id === typeId)
     ? typeId
     : (types[0]?.id ?? "")
@@ -138,6 +155,14 @@ export function IssueDialog({
     }
     if (!typeValue) {
       setError("Choose a type.")
+      return
+    }
+    if (storedRoutineOutsideProgram) {
+      setError(
+        programValue === "none"
+          ? "Choose a program before saving a routine, or set the routine to None."
+          : "That routine is not in the selected program. Choose a routine from the list, or set it to None."
+      )
       return
     }
     let due: string | null
@@ -154,7 +179,7 @@ export function IssueDialog({
         name: name.trim(),
         description: description.trim(),
         programId: programValue === "none" ? null : programValue,
-        routineId: routineValue === "none" ? null : routineValue,
+        routineId: routineSelectValue === "none" ? null : routineSelectValue,
         rung: rung.trim(),
         typeId: typeValue,
         status,
@@ -191,8 +216,8 @@ export function IssueDialog({
           <DialogHeader>
             <DialogTitle>{editing ? "Edit issue" : "New issue"}</DialogTitle>
             <DialogDescription>
-              Logged on {projectName}. Program and routine choices come from
-              this project. Types are shared by every project.
+              Logged on {projectName}. The routine list follows the program
+              you pick. Types are shared by every project.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -223,7 +248,16 @@ export function IssueDialog({
               value={programValue}
               emptyLabel="None"
               options={programs}
-              onChange={setProgramId}
+              onChange={(value) => {
+                setProgramId(value)
+                setRoutineId((current) => {
+                  if (current === "none") return current
+                  const kept = routines.some(
+                    (item) => item.id === current && item.programId === value
+                  )
+                  return kept ? current : "none"
+                })
+              }}
               hint={
                 programs.length === 0
                   ? "No programs on this project yet."
@@ -235,14 +269,18 @@ export function IssueDialog({
             <ChoiceField
               id="issue-routine"
               label="Routine"
-              value={routineValue}
+              value={routineSelectValue}
               emptyLabel="None"
-              options={routines}
+              options={routineOptions}
               onChange={setRoutineId}
               hint={
-                routines.length === 0
-                  ? "No routines on this project yet."
-                  : undefined
+                storedRoutineOutsideProgram
+                  ? "The routine on this issue is not in this program. Choose one from the list, or set it to None."
+                  : programValue === "none"
+                    ? "Choose a program to see its routines."
+                    : routineChoices.length === 0
+                      ? "No routines in this program yet."
+                      : undefined
               }
               actionLabel="Add routines"
               onAction={onManageRoutines}

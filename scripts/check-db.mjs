@@ -400,6 +400,36 @@ test("a user is recorded once, without a full name, the first time they are seen
   }
 })
 
+test("an editor can release an issue claimed by someone else", () => {
+  db.openDatabase(":memory:")
+  try {
+    const project = db.createProject("Line")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const issue = db.createIssue({
+      projectId: project.id,
+      name: "Sensor fault",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "8",
+      typeId: bug.id,
+    })
+    db.claimIssue(issue.id, "ada")
+    assert.throws(
+      () => db.releaseIssue(issue.id, "grace"),
+      /Only the person who claimed/
+    )
+    const released = db.releaseIssue(issue.id, "grace", { editor: true })
+    assert.equal(released.claimedBy, null)
+    assert.throws(
+      () => db.releaseIssue(issue.id, "grace", { editor: true }),
+      /unclaimed/
+    )
+  } finally {
+    db.closeDatabase()
+  }
+})
+
 test("assigning an issue gives it to a registered user", () => {
   db.openDatabase(":memory:")
   try {

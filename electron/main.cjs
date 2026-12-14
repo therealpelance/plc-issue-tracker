@@ -327,7 +327,9 @@ function registerHandlers() {
     return db.assignIssue(body.id, body.userId)
   })
   handle("issues:release", (payload) =>
-    db.releaseIssue(payloadOf(payload).id, actor())
+    db.releaseIssue(payloadOf(payload).id, actor(), {
+      editor: currentUserAccess().canEdit,
+    })
   )
   handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
 

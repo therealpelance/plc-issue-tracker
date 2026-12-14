@@ -981,15 +981,16 @@ function assignIssue(id, userId) {
   return getIssue(id)
 }
 
-function releaseIssue(id, actor) {
+function releaseIssue(id, actor, options = {}) {
   id = requireId(id, "Issue")
   const name = cleanActor(actor)
+  const editor = options.editor === true
   const current = requireDb()
     .prepare("SELECT claimed_by FROM issues WHERE id = ?")
     .get(id)
   if (!current) throw new AppError("That issue was not found.")
   if (!current.claimed_by) throw new AppError("That issue is unclaimed.")
-  if (accountName(current.claimed_by) !== name) {
+  if (!editor && accountName(current.claimed_by) !== name) {
     throw new AppError("Only the person who claimed this issue can release it.")
   }
   const now = new Date().toISOString()

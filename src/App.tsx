@@ -475,7 +475,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setPendingClaimId(issue.id)
     setBanner(null)
     try {
-      if (issue.claimedBy && accountName(issue.claimedBy) === currentUser) {
+      if (issue.claimedBy) {
         await unwrap(api.releaseIssue(issue.id))
       } else {
         await unwrap(api.claimIssue(issue.id))
@@ -823,6 +823,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
             typeFilter={typeFilter}
             types={types}
             currentUser={currentUser}
+            canEdit={userAccess.canEdit}
             pendingClaimId={pendingClaimId}
             pendingStatusId={pendingStatusId}
             onQuery={setQuery}
@@ -1057,6 +1058,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               key={issue.id}
                               issue={issue}
                               currentUser={currentUser}
+                              canEdit={userAccess.canEdit}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
                               onEdit={() => void openEdit(issue)}
@@ -1107,6 +1109,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               key={issue.id}
                               issue={issue}
                               currentUser={currentUser}
+                              canEdit={userAccess.canEdit}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
                               onEdit={() => void openEdit(issue)}
@@ -1365,6 +1368,7 @@ function ClaimsView({
   typeFilter,
   types,
   currentUser,
+  canEdit,
   pendingClaimId,
   pendingStatusId,
   onQuery,
@@ -1387,6 +1391,7 @@ function ClaimsView({
   typeFilter: string
   types: NamedOption[]
   currentUser: string | null
+  canEdit: boolean
   pendingClaimId: string | null
   pendingStatusId: string | null
   onQuery: (value: string) => void
@@ -1526,6 +1531,7 @@ function ClaimsView({
                       key={issue.id}
                       issue={issue}
                       currentUser={currentUser}
+                      canEdit={canEdit}
                       pendingClaimId={pendingClaimId}
                       pendingStatusId={pendingStatusId}
                       onEdit={() => onEdit(issue)}
@@ -1576,6 +1582,7 @@ function FilterSelect({
 function IssueRow({
   issue,
   currentUser,
+  canEdit,
   pendingClaimId,
   pendingStatusId,
   onEdit,
@@ -1585,6 +1592,7 @@ function IssueRow({
 }: {
   issue: Issue
   currentUser: string | null
+  canEdit: boolean
   pendingClaimId: string | null
   pendingStatusId: string | null
   onEdit: () => void
@@ -1592,6 +1600,8 @@ function IssueRow({
   onAssign: () => void
   onToggleStatus: () => void
 }) {
+  const holder = issue.claimedBy ? accountName(issue.claimedBy) : null
+  const canRelease = holder !== null && (holder === currentUser || canEdit)
   return (
     <li className="flex items-start gap-3 border-b bg-background px-5 py-3">
       <div className="flex w-28 shrink-0 flex-col items-start gap-1 pt-0.5">
@@ -1660,14 +1670,11 @@ function IssueRow({
               size="sm"
               variant="outline"
               disabled={
-                pendingClaimId === issue.id ||
-                currentUser === null ||
-                accountName(issue.claimedBy) !== currentUser
+                pendingClaimId === issue.id || currentUser === null || !canRelease
               }
               title={
-                currentUser !== null &&
-                accountName(issue.claimedBy) !== currentUser
-                  ? `Only ${accountName(issue.claimedBy)} can release this issue.`
+                holder && currentUser !== null && !canRelease
+                  ? `Only ${holder} can release this issue.`
                   : undefined
               }
               onClick={onClaim}

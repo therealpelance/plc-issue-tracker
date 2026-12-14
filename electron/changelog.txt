@@ -2,7 +2,6 @@
 # Each change is a hyphen bullet, also with or without a leading #.
 # Any other line that starts with # is a note. Put the newest version first.
 #
-# 1.2.3
-- Added the ability to assign tasks to other users
-- Fixed task count when projects are in a folder
+# 1.2.4
+- Added a help menu with instructions for how to use IssueHub
 

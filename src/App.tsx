@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { version } from "../package.json"
 import type { ReactNode } from "react"
 import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
@@ -737,7 +738,12 @@ function Tracker({ api }: { api: IssueHubApi }) {
             <LadderMark className="size-5" />
           </span>
           <div>
-            <div className="text-sm font-semibold tracking-tight">IssueHub</div>
+            <div className="flex items-baseline gap-1.5">
+              <div className="text-sm font-semibold tracking-tight">IssueHub</div>
+              <div className="text-[11px] font-normal text-sidebar-foreground/45">
+                {version}
+              </div>
+            </div>
             <div className="text-xs text-sidebar-foreground/70">
               PLC logic issues
             </div>

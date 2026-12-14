@@ -400,6 +400,42 @@ test("a user is recorded once, without a full name, the first time they are seen
   }
 })
 
+test("assigning an issue gives it to a registered user", () => {
+  db.openDatabase(":memory:")
+  try {
+    const ada = db.ensureUser("ada")
+    const grace = db.ensureUser("DOMAIN\\grace")
+    const project = db.createProject("Line")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const issue = db.createIssue({
+      projectId: project.id,
+      name: "Sensor fault",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "8",
+      typeId: bug.id,
+    })
+    const assigned = db.assignIssue(issue.id, grace.id)
+    assert.equal(assigned.claimedBy, "grace")
+    assert.equal(
+      db.listClaimedIssues("grace").some((item) => item.id === issue.id),
+      true
+    )
+    assert.equal(db.listClaimedIssues("ada").length, 0)
+    const moved = db.assignIssue(issue.id, ada.id)
+    assert.equal(moved.claimedBy, "ada")
+    assert.equal(
+      db.listClaimedIssues("ada").some((item) => item.id === issue.id),
+      true
+    )
+    assert.throws(() => db.assignIssue(issue.id, "not-a-user"), /not found/)
+    assert.throws(() => db.assignIssue("missing-issue", ada.id), /not found/)
+  } finally {
+    db.closeDatabase()
+  }
+})
+
 test("open issues due today or earlier color the project counts", () => {
   db.openDatabase(":memory:")
   try {

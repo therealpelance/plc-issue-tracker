@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
+import { AssignDialog } from "@/components/assign-dialog"
 import { UsersDialog } from "@/components/users-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
 import { UpdateNotice } from "@/components/update-notice"
@@ -129,6 +130,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [formKey, setFormKey] = useState(0)
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null)
   const [pendingClaimId, setPendingClaimId] = useState<string | null>(null)
+  const [assigning, setAssigning] = useState<Issue | null>(null)
   const [currentUser, setCurrentUser] = useState<string | null>(null)
   const [connection, setConnection] = useState<DatabaseSettings | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -833,6 +835,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
             onOpenProject={selectProject}
             onEdit={(issue) => void openEdit(issue)}
             onClaim={(issue) => void toggleClaim(issue)}
+            onAssign={setAssigning}
             onToggleStatus={(issue) => void toggleStatus(issue)}
           />
         ) : !project ? (
@@ -1058,6 +1061,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               pendingStatusId={pendingStatusId}
                               onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
+                              onAssign={() => setAssigning(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
                             />
                           ))}
@@ -1107,6 +1111,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               pendingStatusId={pendingStatusId}
                               onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
+                              onAssign={() => setAssigning(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
                             />
                           ))}
@@ -1238,6 +1243,20 @@ function Tracker({ api }: { api: IssueHubApi }) {
         />
       ) : null}
 
+      {assigning ? (
+        <AssignDialog
+          api={api}
+          issue={assigning}
+          onOpenChange={(open) => {
+            if (!open) setAssigning(null)
+          }}
+          onAssigned={() => {
+            setAssigning(null)
+            refresh()
+          }}
+        />
+      ) : null}
+
       {issueOpen && draft && (project || editing) ? (
         <IssueDialog
           key={formKey}
@@ -1355,6 +1374,7 @@ function ClaimsView({
   onOpenProject,
   onEdit,
   onClaim,
+  onAssign,
   onToggleStatus,
 }: {
   projects: Project[]
@@ -1376,6 +1396,7 @@ function ClaimsView({
   onOpenProject: (id: string) => void
   onEdit: (issue: Issue) => void
   onClaim: (issue: Issue) => void
+  onAssign: (issue: Issue) => void
   onToggleStatus: (issue: Issue) => void
 }) {
   const openIssues = issues.filter((issue) => issue.status === "open")
@@ -1509,6 +1530,7 @@ function ClaimsView({
                       pendingStatusId={pendingStatusId}
                       onEdit={() => onEdit(issue)}
                       onClaim={() => onClaim(issue)}
+                      onAssign={() => onAssign(issue)}
                       onToggleStatus={() => onToggleStatus(issue)}
                     />
                   ))}
@@ -1558,6 +1580,7 @@ function IssueRow({
   pendingStatusId,
   onEdit,
   onClaim,
+  onAssign,
   onToggleStatus,
 }: {
   issue: Issue
@@ -1566,6 +1589,7 @@ function IssueRow({
   pendingStatusId: string | null
   onEdit: () => void
   onClaim: () => void
+  onAssign: () => void
   onToggleStatus: () => void
 }) {
   return (
@@ -1629,17 +1653,28 @@ function IssueRow({
             ? `Claimed by ${accountName(issue.claimedBy)}`
             : "Unclaimed"}
         </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={pendingClaimId === issue.id || currentUser === null}
-          onClick={onClaim}
-        >
-          {issue.claimedBy && accountName(issue.claimedBy) === currentUser
-            ? "Release"
-            : "Claim"}
-        </Button>
+        <div className="flex flex-wrap justify-end gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={pendingClaimId === issue.id || currentUser === null}
+            onClick={onClaim}
+          >
+            {issue.claimedBy && accountName(issue.claimedBy) === currentUser
+              ? "Release"
+              : "Claim"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={currentUser === null}
+            onClick={onAssign}
+          >
+            Assign
+          </Button>
+        </div>
         <Button
           type="button"
           size="sm"

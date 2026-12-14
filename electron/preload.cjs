@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld("issuehub", {
   updateIssue: (id, input) => invoke("issues:update", { id, ...input }),
   setIssueStatus: (id, status) => invoke("issues:setStatus", { id, status }),
   claimIssue: (id) => invoke("issues:claim", { id }),
+  assignIssue: (id, userId) => invoke("issues:assign", { id, userId }),
   releaseIssue: (id) => invoke("issues:release", { id }),
   deleteIssue: (id) => invoke("issues:delete", { id }),
   checkForUpdate: () => invoke("updates:check"),

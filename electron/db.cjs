@@ -965,6 +965,22 @@ function claimIssue(id, actor) {
   return getIssue(id)
 }
 
+function assignIssue(id, userId) {
+  id = requireId(id, "Issue")
+  userId = requireId(userId, "User")
+  const user = requireDb()
+    .prepare("SELECT username FROM users WHERE id = ?")
+    .get(userId)
+  if (!user) throw new AppError("That user was not found.")
+  const name = cleanActor(user.username)
+  const now = new Date().toISOString()
+  const result = requireDb()
+    .prepare("UPDATE issues SET claimed_by = ?, updated_at = ? WHERE id = ?")
+    .run(name, now, id)
+  if (result.changes !== 1) throw new AppError("That issue was not found.")
+  return getIssue(id)
+}
+
 function releaseIssue(id, actor) {
   id = requireId(id, "Issue")
   const name = cleanActor(actor)
@@ -1105,6 +1121,7 @@ module.exports = {
   updateIssue,
   setIssueStatus,
   claimIssue,
+  assignIssue,
   releaseIssue,
   deleteIssue,
   ensureUser,

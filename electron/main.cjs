@@ -322,6 +322,10 @@ function registerHandlers() {
     return db.setIssueStatus(body.id, body.status, actor())
   })
   handle("issues:claim", (payload) => db.claimIssue(payloadOf(payload).id, actor()))
+  handle("issues:assign", (payload) => {
+    const body = payloadOf(payload)
+    return db.assignIssue(body.id, body.userId)
+  })
   handle("issues:release", (payload) =>
     db.releaseIssue(payloadOf(payload).id, actor())
   )

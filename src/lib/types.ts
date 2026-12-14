@@ -149,6 +149,7 @@ export type IssueHubApi = {
   updateIssue: (id: string, input: IssueInput) => Promise<ApiResult<Issue>>
   setIssueStatus: (id: string, status: IssueStatus) => Promise<ApiResult<Issue>>
   claimIssue: (id: string) => Promise<ApiResult<Issue>>
+  assignIssue: (id: string, userId: string) => Promise<ApiResult<Issue>>
   releaseIssue: (id: string) => Promise<ApiResult<Issue>>
   deleteIssue: (id: string) => Promise<ApiResult<null>>
   checkForUpdate: () => Promise<ApiResult<UpdateOffer | null>>

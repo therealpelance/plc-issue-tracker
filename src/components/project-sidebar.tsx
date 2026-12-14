@@ -183,6 +183,10 @@ export function ProjectSidebar({
               const children = projects.filter(
                 (project) => project.folderId === folder.id
               )
+              const openIssueCount = children.reduce(
+                (sum, project) => sum + project.openIssueCount,
+                0
+              )
               const open = folderOpen(folder)
               const hot = dropTarget === folder.id
               return (
@@ -239,8 +243,11 @@ export function ProjectSidebar({
                       <span className="truncate text-sm font-medium">
                         {folder.name}
                       </span>
-                      <span className="ml-auto font-mono text-xs text-sidebar-foreground/70 tabular-nums">
-                        {children.length}
+                      <span
+                        className="ml-auto font-mono text-xs text-sidebar-foreground/70 tabular-nums"
+                        title={folderCountTitle(openIssueCount)}
+                      >
+                        {openIssueCount}
                       </span>
                     </button>
                     {folder.system ? null : (
@@ -366,6 +373,12 @@ function ProjectRow({
       </div>
     </li>
   )
+}
+
+function folderCountTitle(openIssueCount: number) {
+  return openIssueCount === 1
+    ? "1 unresolved issue"
+    : `${openIssueCount} unresolved issues`
 }
 
 function projectCountClass(project: Project) {

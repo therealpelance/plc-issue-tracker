@@ -1654,26 +1654,48 @@ function IssueRow({
             : "Unclaimed"}
         </span>
         <div className="flex flex-wrap justify-end gap-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={pendingClaimId === issue.id || currentUser === null}
-            onClick={onClaim}
-          >
-            {issue.claimedBy && accountName(issue.claimedBy) === currentUser
-              ? "Release"
-              : "Claim"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={currentUser === null}
-            onClick={onAssign}
-          >
-            Assign
-          </Button>
+          {issue.claimedBy ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={
+                pendingClaimId === issue.id ||
+                currentUser === null ||
+                accountName(issue.claimedBy) !== currentUser
+              }
+              title={
+                currentUser !== null &&
+                accountName(issue.claimedBy) !== currentUser
+                  ? `Only ${accountName(issue.claimedBy)} can release this issue.`
+                  : undefined
+              }
+              onClick={onClaim}
+            >
+              Release
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pendingClaimId === issue.id || currentUser === null}
+                onClick={onClaim}
+              >
+                Claim
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={currentUser === null}
+                onClick={onAssign}
+              >
+                Assign
+              </Button>
+            </>
+          )}
         </div>
         <Button
           type="button"

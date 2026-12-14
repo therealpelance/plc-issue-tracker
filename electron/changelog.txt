@@ -2,6 +2,7 @@
 # Each change is a hyphen bullet, also with or without a leading #.
 # Any other line that starts with # is a note. Put the newest version first.
 #
-# 1.2.2
-# - Added project archive in lefthand pane
+# 1.2.3
+- Added the ability to assign tasks to other users
+- Fixed task count when projects are in a folder
 

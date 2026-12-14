@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
+import { HelpDialog } from "@/components/help-dialog"
 import { AssignDialog } from "@/components/assign-dialog"
 import { UsersDialog } from "@/components/users-dialog"
 import { DatabaseDialog } from "@/components/database-dialog"
@@ -144,6 +145,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const postponedVersionRef = useRef<string | null>(null)
   const installedRef = useRef<InstalledUpdate | null>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [usersOpen, setUsersOpen] = useState(false)
   const [userAccess, setUserAccess] = useState<UserAccess>({ canEdit: false })
   const [themeId, setThemeId] = useState<ThemeId>(storedTheme)
@@ -168,6 +170,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   useEffect(() => api.onOpenSettings(() => setSettingsOpen(true)), [api])
   useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
   useEffect(() => api.onOpenUsers(() => setUsersOpen(true)), [api])
+  useEffect(() => api.onOpenHelp(() => setHelpOpen(true)), [api])
 
   useEffect(() => {
     if (!connection?.databasePath || connection.error) return
@@ -621,6 +624,10 @@ function Tracker({ api }: { api: IssueHubApi }) {
     />
   ) : null
 
+  const helpDialog = helpOpen ? (
+    <HelpDialog onOpenChange={setHelpOpen} />
+  ) : null
+
   const usersDialog = usersOpen ? (
     <UsersDialog
       api={api}
@@ -663,6 +670,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           Checking which database this computer uses.
         </ScreenMessage>
         {usersDialog}
+        {helpDialog}
       </div>
     )
   }
@@ -681,6 +689,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </ScreenMessage>
         {appearanceDialog}
         {usersDialog}
+        {helpDialog}
         {settingsDialog}
       </div>
     )
@@ -695,6 +704,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </ScreenMessage>
         {appearanceDialog}
         {usersDialog}
+        {helpDialog}
         {settingsDialog}
       </div>
     )
@@ -723,6 +733,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
         </ScreenMessage>
         {appearanceDialog}
         {usersDialog}
+        {helpDialog}
         {settingsDialog}
       </div>
     )
@@ -1294,6 +1305,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
 
       {appearanceDialog}
       {usersDialog}
+      {helpDialog}
       {settingsDialog}
 
       <AlertDialog

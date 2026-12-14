@@ -8,6 +8,7 @@ export type Project = {
   overdueCount: number
   dueTodayCount: number
   folderId: string | null
+  acdPath: string
 }
 
 export type AppUser = {
@@ -93,6 +94,14 @@ export type InstalledUpdate = {
   changes: { version: string; items: string[] }[]
 }
 
+export type LogixImportResult = {
+  programsAdded: number
+  routinesAdded: number
+  programsFound: number
+  routinesFound: number
+  project: Project
+}
+
 export type IssueHubApi = {
   currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
@@ -122,6 +131,12 @@ export type IssueHubApi = {
     id: string,
     folderId: string | null
   ) => Promise<ApiResult<Project>>
+  chooseAcdFile: (acdPath: string) => Promise<ApiResult<string | null>>
+  setProjectAcd: (id: string, acdPath: string) => Promise<ApiResult<Project>>
+  importLogixProject: (
+    id: string,
+    acdPath: string
+  ) => Promise<ApiResult<LogixImportResult>>
   listFolders: () => Promise<ApiResult<Folder[]>>
   createFolder: (name: string) => Promise<ApiResult<Folder>>
   renameFolder: (id: string, name: string) => Promise<ApiResult<Folder>>

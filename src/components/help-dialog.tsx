@@ -128,6 +128,13 @@ export function HelpDialog({
               issue in that project, and only that project.
             </p>
             <p>
+              The gear on a project opens its settings. You can store the
+              Studio 5000 .ACD file there and import its program and routine
+              names. The computer that runs the import needs Windows, Studio
+              5000 version 31 or later, and the Logix Designer SDK. Other
+              computers keep using the names saved in the shared database.
+            </p>
+            <p>
               Issue types start as Bug, New feature, and Change. Add or rename
               types from <span className="font-medium">Issue types</span> at
               the bottom of the sidebar. Types are shared by every project.

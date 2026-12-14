@@ -17,6 +17,7 @@ import {
   type IssueDraft,
 } from "@/components/issue-dialog"
 import { NameDialog } from "@/components/name-dialog"
+import { ProjectSettingsDialog } from "@/components/project-settings-dialog"
 import { ProjectSidebar } from "@/components/project-sidebar"
 import { OptionsDialog } from "@/components/options-dialog"
 import {
@@ -121,6 +122,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [sortAscending, setSortAscending] = useState(false)
   const [resolvedOpen, setResolvedOpen] = useState(true)
   const [nameRequest, setNameRequest] = useState<NameRequest | null>(null)
+  const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null)
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null)
   const [deleteFolder, setDeleteFolder] = useState<Folder | null>(null)
   const [programsOpen, setProgramsOpen] = useState(false)
@@ -783,6 +785,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
           }
           onDeleteFolder={setDeleteFolder}
           onMoveProject={(id, folderId) => void moveProject(id, folderId)}
+          onOpenSettings={(item) => setSettingsProjectId(item.id)}
         />
         <Separator className="bg-sidebar-border" />
         <div className="space-y-1 p-3">
@@ -1146,6 +1149,18 @@ function Tracker({ api }: { api: IssueHubApi }) {
         )}
       </main>
       </div>
+
+      {settingsProjectId && projects.some((item) => item.id === settingsProjectId) ? (
+        <ProjectSettingsDialog
+          key={settingsProjectId}
+          api={api}
+          project={projects.find((item) => item.id === settingsProjectId) as Project}
+          onOpenChange={(open) => {
+            if (!open) setSettingsProjectId(null)
+          }}
+          onSaved={() => refresh()}
+        />
+      ) : null}
 
       {nameRequest ? (
         <NameDialog

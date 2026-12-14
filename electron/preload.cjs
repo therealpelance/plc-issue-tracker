@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld("issuehub", {
   renameProject: (id, name) => invoke("projects:rename", { id, name }),
   deleteProject: (id) => invoke("projects:delete", { id }),
   moveProject: (id, folderId) => invoke("projects:move", { id, folderId }),
+  chooseAcdFile: (acdPath) => invoke("projects:chooseAcd", { acdPath }),
+  setProjectAcd: (id, acdPath) => invoke("projects:setAcd", { id, acdPath }),
+  importLogixProject: (id, acdPath) =>
+    invoke("projects:importLogix", { id, acdPath }),
   listFolders: () => invoke("folders:list"),
   createFolder: (name) => invoke("folders:create", { name }),
   renameFolder: (id, name) => invoke("folders:rename", { id, name }),

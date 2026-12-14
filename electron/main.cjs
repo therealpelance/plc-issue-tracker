@@ -11,6 +11,7 @@ const {
 const fs = require("node:fs")
 const path = require("node:path")
 const db = require("./db.cjs")
+const logix = require("./logix-import.cjs")
 const editors = require("./editors.cjs")
 const settingsStore = require("./settings.cjs")
 const updates = require("./updates.cjs")
@@ -270,6 +271,38 @@ function registerHandlers() {
   handle("projects:move", (payload) => {
     const body = payloadOf(payload)
     return db.moveProject(body.id, body.folderId)
+  })
+  handle("projects:chooseAcd", async (payload) => {
+    const current =
+      payload && typeof payload.acdPath === "string" ? payload.acdPath.trim() : ""
+    const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+      title: "Logix Designer project",
+      defaultPath: current || undefined,
+      properties: ["openFile"],
+      buttonLabel: "Use this project",
+      filters: [{ name: "Logix Designer project", extensions: ["acd"] }],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    return result.filePaths[0]
+  })
+  handle("projects:setAcd", (payload) => {
+    const body = payloadOf(payload)
+    return db.setProjectAcd(body.id, body.acdPath)
+  })
+  handle("projects:importLogix", async (payload) => {
+    const body = payloadOf(payload)
+    const project = db.setProjectAcd(body.id, body.acdPath)
+    if (!project.acdPath) throw new db.AppError("Choose an .ACD file first.")
+    let names
+    try {
+      names = await logix.readPrograms(project.acdPath)
+    } catch (error) {
+      if (error instanceof db.AppError) throw error
+      throw new db.AppError(
+        error instanceof Error ? error.message : "Could not read that Logix project."
+      )
+    }
+    return db.importProjectNames(body.id, names)
   })
 
   handle("folders:list", () => db.listFolders())

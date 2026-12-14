@@ -4,6 +4,8 @@ IssueHub is an issue tracker for PLC logic. The database is one file in a shared
 
 Projects, issues, programs, and routines live in that file. Each project starts with empty program and routine lists. Names you add are available on every issue in that project, and only that project. Issue types start as Bug, New feature, and Change, and any type you add is shared by every project.
 
+The gear on a project stores the path to a Studio 5000 `.ACD` file and can import that file's program and routine names. Import runs only on a Windows computer that has Studio 5000 version 31 or later and the Logix Designer SDK. IssueHub does not include the SDK. Other computers use the names saved in the shared database.
+
 ## Install it
 
 Install the same build on every computer.

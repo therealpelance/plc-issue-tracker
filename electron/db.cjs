@@ -175,6 +175,7 @@ function migrate(db) {
   ensureColumn(db, "issues", "priority", "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(db, "issues", "due_date", "TEXT")
   ensureColumn(db, "projects", "folder_id", "TEXT")
+  ensureColumn(db, "projects", "acd_path", "TEXT")
   ensureColumn(db, "folders", "kind", "TEXT NOT NULL DEFAULT 'user'")
 }
 
@@ -396,6 +397,7 @@ function mapProject(row) {
     overdueCount: Number(row.overdue_count ?? 0),
     dueTodayCount: Number(row.due_today_count ?? 0),
     folderId: row.folder_id ?? null,
+    acdPath: row.acd_path ?? "",
   }
 }
 
@@ -409,6 +411,7 @@ function listProjects() {
          p.created_at,
          p.updated_at,
          p.folder_id,
+         p.acd_path,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id) AS issue_count,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issue_count,
          (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.status = 'open' AND i.due_date IS NOT NULL AND i.due_date < ?) AS overdue_count,
@@ -544,6 +547,93 @@ function moveProject(id, folderId) {
     .prepare("UPDATE projects SET folder_id = ?, updated_at = ? WHERE id = ?")
     .run(folderId, now, id)
   return listProjects().find((project) => project.id === id)
+}
+
+function cleanAcdPath(value, required) {
+  if (typeof value !== "string") {
+    throw new AppError("Enter the path to an .ACD file.")
+  }
+  const file = value.trim()
+  if (!file) {
+    if (required) throw new AppError("Choose an .ACD file first.")
+    return ""
+  }
+  if (file.length > 4096) throw new AppError("That path is too long.")
+  if (/[\u0000-\u001F\u007F]/.test(file)) {
+    throw new AppError("That path is not valid.")
+  }
+  if (!file.toLowerCase().endsWith(".acd")) {
+    throw new AppError("Choose a Logix Designer .ACD file.")
+  }
+  return file
+}
+
+function setProjectAcd(id, acdPath) {
+  id = requireId(id, "Project")
+  assertProject(id)
+  const file = cleanAcdPath(acdPath, false)
+  const now = new Date().toISOString()
+  requireDb()
+    .prepare("UPDATE projects SET acd_path = ?, updated_at = ? WHERE id = ?")
+    .run(file || null, now, id)
+  return listProjects().find((project) => project.id === id)
+}
+
+function addImportedName(table, projectId, name, label) {
+  const existing = requireDb()
+    .prepare(
+      `SELECT id FROM ${table} WHERE project_id = ? AND name = ? COLLATE NOCASE`
+    )
+    .get(projectId, name)
+  if (existing) return false
+  createNamed(table, projectId, name, label)
+  return true
+}
+
+function importProjectNames(projectId, names) {
+  projectId = requireId(projectId, "Project")
+  assertProject(projectId)
+  if (!names || typeof names !== "object") {
+    throw new AppError("That Logix project did not return any names.")
+  }
+  const programs = uniqueImportedNames(names.programs)
+  const routines = uniqueImportedNames(names.routines)
+  let programsAdded = 0
+  let routinesAdded = 0
+  withTransaction(() => {
+    for (const name of programs) {
+      if (addImportedName("programs", projectId, name, "Program")) programsAdded += 1
+    }
+    for (const name of routines) {
+      if (addImportedName("routines", projectId, name, "Routine")) routinesAdded += 1
+    }
+  })
+  return {
+    programsAdded,
+    routinesAdded,
+    programsFound: programs.length,
+    routinesFound: routines.length,
+    project: listProjects().find((project) => project.id === projectId),
+  }
+}
+
+function uniqueImportedNames(values) {
+  if (values === undefined || values === null) return []
+  if (!Array.isArray(values)) {
+    throw new AppError("That Logix project did not return any names.")
+  }
+  const names = []
+  const seen = new Set()
+  for (const value of values) {
+    if (typeof value !== "string") continue
+    const name = value.replace(/[\u0000-\u001F\u007F]/g, "").trim()
+    if (!name || name.length > LIMITS.optionName) continue
+    const key = name.toLocaleLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    names.push(name)
+  }
+  return names
 }
 
 function deleteProject(id) {
@@ -1100,6 +1190,8 @@ module.exports = {
   renameProject,
   deleteProject,
   moveProject,
+  setProjectAcd,
+  importProjectNames,
   listFolders,
   createFolder,
   renameFolder,

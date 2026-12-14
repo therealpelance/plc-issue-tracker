@@ -9,6 +9,7 @@ import {
   GripVertical,
   Pencil,
   Plus,
+  Settings,
   Trash2,
   UserCheck,
 } from "lucide-react"
@@ -30,6 +31,7 @@ export function ProjectSidebar({
   onRenameFolder,
   onDeleteFolder,
   onMoveProject,
+  onOpenSettings,
 }: {
   projects: Project[]
   folders: ProjectFolder[]
@@ -42,6 +44,7 @@ export function ProjectSidebar({
   onRenameFolder: (folder: ProjectFolder) => void
   onDeleteFolder: (folder: ProjectFolder) => void
   onMoveProject: (projectId: string, folderId: string | null) => void
+  onOpenSettings: (project: Project) => void
 }) {
   const [collapsed, setCollapsed] = useState<Set<string> | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -175,6 +178,7 @@ export function ProjectSidebar({
                       setDraggingId(null)
                       setDropTarget(null)
                     }}
+                    onOpenSettings={() => onOpenSettings(item)}
                   />
                 ))}
               </ul>
@@ -295,6 +299,7 @@ export function ProjectSidebar({
                               setDraggingId(null)
                               setDropTarget(null)
                             }}
+                            onOpenSettings={() => onOpenSettings(item)}
                           />
                         ))}
                       </ul>
@@ -318,6 +323,7 @@ function ProjectRow({
   onSelect,
   onDragStart,
   onDragEnd,
+  onOpenSettings,
 }: {
   project: Project
   selected: boolean
@@ -326,6 +332,7 @@ function ProjectRow({
   onSelect: () => void
   onDragStart: () => void
   onDragEnd: () => void
+  onOpenSettings: () => void
 }) {
   return (
     <li>
@@ -361,14 +368,36 @@ function ProjectRow({
           <GripVertical className="size-3.5 shrink-0 text-sidebar-foreground/50" />
           <span className="truncate text-sm font-medium">{project.name}</span>
         </span>
-        <span
-          className={cn(
-            "rounded-full px-1.5 py-0.5 font-mono text-xs tabular-nums",
-            projectCountClass(project)
-          )}
-          title={projectCountTitle(project)}
-        >
-          {project.openIssueCount}
+        <span className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            draggable={false}
+            className="text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            aria-label={`Project settings for ${project.name}`}
+            title={`Project settings for ${project.name}`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpenSettings()
+            }}
+            onDragStart={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+          >
+            <Settings />
+          </Button>
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-0.5 font-mono text-xs tabular-nums",
+              projectCountClass(project)
+            )}
+            title={projectCountTitle(project)}
+          >
+            {project.openIssueCount}
+          </span>
         </span>
       </div>
     </li>

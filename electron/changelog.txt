@@ -2,6 +2,8 @@
 # Each change is a hyphen bullet, also with or without a leading #.
 # Any other line that starts with # is a note. Put the newest version first.
 #
+# 1.3.1
+- Fixed importing program and routine names from a Logix project in the installed app.
 # 1.3.0
 - Routine dropdown now only shows the routines for the program you have selected.
 - This update changes the database, so double check your existing issues to make sure they are still tagged to the correct program/routine.

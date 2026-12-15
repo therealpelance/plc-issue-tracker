@@ -80,6 +80,22 @@ test("a project remembers its ACD path and gains imported names once", () => {
   }
 })
 
+test("the installed helper path is outside the app archive", () => {
+  const packed = "C:\\Program Files\\IssueHub\\resources\\app.asar\\electron\\logix_import.py"
+  const unpacked = logix.unpackScript(packed)
+  assert.equal(
+    unpacked,
+    "C:\\Program Files\\IssueHub\\resources\\app.asar.unpacked\\electron\\logix_import.py"
+  )
+  assert.equal(unpacked.includes("\\app.asar\\"), false)
+  assert.equal(
+    logix.unpackScript(
+      "/opt/IssueHub/resources/app.asar/electron/logix_import.py"
+    ),
+    "/opt/IssueHub/resources/app.asar.unpacked/electron/logix_import.py"
+  )
+})
+
 test("import refuses to run the SDK anywhere but Windows", () => {
   if (process.platform === "win32") return
   assert.throws(

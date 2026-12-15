@@ -6,9 +6,27 @@ const { randomUUID } = require("node:crypto")
 const { AppError } = require("./db.cjs")
 const { parseL5xNames } = require("./l5x.cjs")
 
-const SCRIPT = path.join(__dirname, "logix_import.py")
 const EXPORT_LIMIT = 64 * 1024 * 1024
 const TIMEOUT_MS = 5 * 60 * 1000
+
+function unpackScript(filePath) {
+  return String(filePath)
+    .replaceAll("/app.asar/", "/app.asar.unpacked/")
+    .replaceAll("\\app.asar\\", "\\app.asar.unpacked\\")
+}
+
+function scriptForPython() {
+  const beside = path.join(__dirname, "logix_import.py")
+  const unpacked = unpackScript(beside)
+  if (unpacked !== beside) {
+    if (fs.existsSync(unpacked)) return unpacked
+    // Python cannot read a file that is still inside the app archive.
+    const dest = path.join(os.tmpdir(), "issuehub-logix_import.py")
+    fs.copyFileSync(beside, dest)
+    return dest
+  }
+  return beside
+}
 
 function pythonCandidates() {
   if (process.platform === "win32") {
@@ -36,10 +54,11 @@ function readPrograms(acdPath) {
 
 async function readProgramsFrom(acdPath) {
   const dest = path.join(os.tmpdir(), `issuehub-${randomUUID()}.L5X`)
+  const script = scriptForPython()
   let missingSdk = null
   try {
     for (const [command, prefix] of pythonCandidates()) {
-      const result = await run(command, [...prefix, SCRIPT, acdPath, dest])
+      const result = await run(command, [...prefix, script, acdPath, dest])
       if (result.code === "ENOENT") continue
       if (result.code === 2) {
         missingSdk = result.stderr
@@ -129,4 +148,4 @@ function lastLine(text) {
   return lines.at(-1) ?? ""
 }
 
-module.exports = { readPrograms }
+module.exports = { readPrograms, unpackScript }

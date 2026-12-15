@@ -62,6 +62,9 @@
       "build/icon.png",
       "package.json"
     ],
+    "asarUnpack": [
+      "electron/logix_import.py"
+    ],
     "linux": {
       "target": ["deb", "AppImage"],
       "category": "Utility",

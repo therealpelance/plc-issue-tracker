@@ -160,6 +160,14 @@ export function HelpDialog({
               else. For everyone else, Release stays disabled.
             </p>
             <p>
+              Start issue begins a timer for you on that issue. The button
+              changes to Pause issue while your timer is running. While it is
+              running, the issue shows the current session time and the total
+              time recorded for that issue. Time is kept for the issue, the
+              project, and the person who recorded it. Starting a timer on
+              another issue pauses the one you already have running.
+            </p>
+            <p>
               <span className="font-medium">My claims</span> in the sidebar
               lists the open issues claimed by you, grouped by project. Each
               project in that list can be collapsed. Resolved issues are left

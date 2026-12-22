@@ -167,9 +167,26 @@ function migrate(db) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS time_sessions (
+      id TEXT PRIMARY KEY,
+      issue_id TEXT,
+      project_id TEXT,
+      issue_name TEXT NOT NULL,
+      project_name TEXT NOT NULL,
+      username TEXT NOT NULL COLLATE NOCASE,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      seconds INTEGER
+    );
+
     CREATE INDEX IF NOT EXISTS issues_project_idx ON issues (project_id, updated_at);
     CREATE INDEX IF NOT EXISTS programs_project_idx ON programs (project_id);
     CREATE INDEX IF NOT EXISTS routines_project_idx ON routines (project_id);
+    CREATE INDEX IF NOT EXISTS time_sessions_issue_idx ON time_sessions (issue_id);
+    CREATE INDEX IF NOT EXISTS time_sessions_project_idx ON time_sessions (project_id);
+    CREATE INDEX IF NOT EXISTS time_sessions_user_idx ON time_sessions (username);
+    CREATE UNIQUE INDEX IF NOT EXISTS time_sessions_one_running_idx
+      ON time_sessions (username) WHERE ended_at IS NULL;
   `)
   ensureColumn(db, "issues", "claimed_by", "TEXT")
   ensureColumn(db, "issues", "resolved_by", "TEXT")
@@ -1066,6 +1083,10 @@ function mapIssue(row) {
     dueDate: row.due_date ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    timeTotalSeconds: 0,
+    timeRunning: false,
+    timeStartedAt: null,
+    timeSessionSeconds: 0,
   }
 }
 
@@ -1075,7 +1096,7 @@ function getIssue(id) {
   return mapIssue(row)
 }
 
-function listIssues(projectId) {
+function listIssues(projectId, actor) {
   projectId = requireId(projectId, "Project")
   assertProject(projectId)
   const rows = requireDb()
@@ -1083,7 +1104,7 @@ function listIssues(projectId) {
       `${ISSUE_SELECT} WHERE i.project_id = ? ORDER BY i.updated_at DESC, i.name COLLATE NOCASE`
     )
     .all(projectId)
-  return rows.map(mapIssue)
+  return withIssueTime(rows.map(mapIssue), actor)
 }
 
 function listClaimedIssues(actor) {
@@ -1093,9 +1114,245 @@ function listClaimedIssues(actor) {
       `${ISSUE_SELECT} WHERE i.claimed_by IS NOT NULL ORDER BY i.updated_at DESC, i.name COLLATE NOCASE`
     )
     .all()
-  return rows
-    .map(mapIssue)
-    .filter((issue) => accountName(issue.claimedBy) === name)
+  return withIssueTime(
+    rows.map(mapIssue).filter((issue) => accountName(issue.claimedBy) === name),
+    actor
+  )
+}
+
+function timeTableReady() {
+  const row = requireDb()
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'time_sessions'"
+    )
+    .get()
+  return Boolean(row)
+}
+
+function withIssueTime(issues, actor) {
+  const username = actor ? cleanActor(actor) : null
+  const now = Date.now()
+  if (!timeTableReady() || issues.length === 0) {
+    return issues.map((issue) => ({
+      ...issue,
+      timeTotalSeconds: 0,
+      timeRunning: false,
+      timeStartedAt: null,
+      timeSessionSeconds: 0,
+    }))
+  }
+  const sessions = requireDb()
+    .prepare(
+      `SELECT issue_id, username, started_at, ended_at, seconds
+       FROM time_sessions
+       WHERE issue_id IS NOT NULL`
+    )
+    .all()
+  const totals = new Map()
+  const running = new Map()
+  for (const session of sessions) {
+    const elapsed = sessionSeconds(session, now)
+    totals.set(session.issue_id, (totals.get(session.issue_id) ?? 0) + elapsed)
+    if (!session.ended_at && username && accountName(session.username) === username) {
+      running.set(session.issue_id, {
+        startedAt: session.started_at,
+        seconds: elapsed,
+      })
+    }
+  }
+  return issues.map((issue) => {
+    const active = running.get(issue.id)
+    return {
+      ...issue,
+      timeTotalSeconds: totals.get(issue.id) ?? 0,
+      timeRunning: Boolean(active),
+      timeStartedAt: active?.startedAt ?? null,
+      timeSessionSeconds: active?.seconds ?? 0,
+    }
+  })
+}
+
+function sessionSeconds(session, now) {
+  if (session.ended_at) return Math.max(0, session.seconds ?? 0)
+  const started = Date.parse(session.started_at)
+  if (!Number.isFinite(started)) return 0
+  return Math.max(0, Math.floor((now - started) / 1000))
+}
+
+function startIssueTimer(issueId, actor) {
+  issueId = requireId(issueId, "Issue")
+  const username = cleanActor(actor)
+  const issue = requireDb()
+    .prepare(
+      `SELECT i.id, i.name, i.project_id, p.name AS project_name
+       FROM issues i
+       JOIN projects p ON p.id = i.project_id
+       WHERE i.id = ?`
+    )
+    .get(issueId)
+  if (!issue) throw new AppError("That issue was not found.")
+  if (!timeTableReady()) {
+    throw new AppError("Time tracking is not available in this database yet.")
+  }
+  const running = runningSession(username)
+  if (running && running.issue_id === issueId) {
+    return withIssueTime([getIssue(issueId)], username)[0]
+  }
+  withTransaction(() => {
+    if (running) pauseSession(running)
+    const now = new Date().toISOString()
+    requireDb()
+      .prepare(
+        `INSERT INTO time_sessions (
+           id, issue_id, project_id, issue_name, project_name, username, started_at, ended_at, seconds
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`
+      )
+      .run(
+        randomUUID(),
+        issue.id,
+        issue.project_id,
+        issue.name,
+        issue.project_name,
+        username,
+        now
+      )
+  })
+  return withIssueTime([getIssue(issueId)], username)[0]
+}
+
+function pauseIssueTimer(issueId, actor) {
+  issueId = requireId(issueId, "Issue")
+  const username = cleanActor(actor)
+  const running = runningSession(username)
+  if (!running || running.issue_id !== issueId) {
+    throw new AppError("No timer is running for that issue.")
+  }
+  pauseSession(running)
+  return withIssueTime([getIssue(issueId)], username)[0]
+}
+
+function runningSession(username) {
+  if (!timeTableReady()) return null
+  return (
+    requireDb()
+      .prepare(
+        `SELECT id, issue_id, started_at
+         FROM time_sessions
+         WHERE username = ? COLLATE NOCASE AND ended_at IS NULL`
+      )
+      .get(username) ?? null
+  )
+}
+
+function pauseSession(session) {
+  const ended = Date.now()
+  const started = Date.parse(session.started_at)
+  const seconds = Number.isFinite(started)
+    ? Math.max(0, Math.floor((ended - started) / 1000))
+    : 0
+  requireDb()
+    .prepare(
+      "UPDATE time_sessions SET ended_at = ?, seconds = ? WHERE id = ? AND ended_at IS NULL"
+    )
+    .run(new Date(ended).toISOString(), seconds, session.id)
+}
+
+function summarizeIssueTime(issueId, nowMs = Date.now()) {
+  issueId = requireId(issueId, "Issue")
+  const days = recentDays(nowMs)
+  const empty = () => ({
+    totalSeconds: 0,
+    byUser: {},
+    days: days.map((day) => ({ day, seconds: 0, byUser: {} })),
+  })
+  if (!timeTableReady()) return empty()
+  const sessions = requireDb()
+    .prepare(
+      `SELECT username, started_at, ended_at, seconds
+       FROM time_sessions WHERE issue_id = ?`
+    )
+    .all(issueId)
+  const summary = empty()
+  for (const session of sessions) {
+    const started = Date.parse(session.started_at)
+    const ended = session.ended_at ? Date.parse(session.ended_at) : nowMs
+    if (!Number.isFinite(started) || !Number.isFinite(ended) || ended <= started) continue
+    const username = accountName(session.username)
+    const total = session.ended_at
+      ? Math.max(0, session.seconds ?? 0)
+      : Math.max(0, Math.floor((ended - started) / 1000))
+    summary.totalSeconds += total
+    summary.byUser[username] = (summary.byUser[username] ?? 0) + total
+    const slices = millisecondsByDay(started, ended)
+    for (const day of summary.days) {
+      const seconds = Math.floor((slices.get(day.day) ?? 0) / 1000)
+      if (seconds === 0) continue
+      day.seconds += seconds
+      day.byUser[username] = (day.byUser[username] ?? 0) + seconds
+    }
+  }
+  return summary
+}
+
+function recentDays(nowMs) {
+  const days = []
+  let cursor = nowMs
+  for (let index = 0; index < 5; index += 1) {
+    const day = calendarDay(new Date(cursor))
+    days.push(day)
+    cursor = startOfDay(day) - 1
+  }
+  return days
+}
+
+function millisecondsByDay(started, ended) {
+  const slices = new Map()
+  let cursor = started
+  while (cursor < ended) {
+    const day = calendarDay(new Date(cursor))
+    const next = startOfNextDay(cursor)
+    const sliceEnd = Math.min(ended, next)
+    slices.set(day, (slices.get(day) ?? 0) + (sliceEnd - cursor))
+    cursor = sliceEnd
+  }
+  return slices
+}
+
+function startOfDay(day) {
+  let guess = Date.parse(`${day}T05:00:00.000Z`)
+  if (!Number.isFinite(guess)) return Date.now()
+  for (let step = 0; step < 8; step += 1) {
+    const current = calendarDay(new Date(guess))
+    if (current === day) {
+      const earlier = guess - 60 * 60 * 1000
+      if (calendarDay(new Date(earlier)) !== day) {
+        let lo = earlier
+        let hi = guess
+        while (hi - lo > 1) {
+          const mid = Math.floor((lo + hi) / 2)
+          if (calendarDay(new Date(mid)) === day) hi = mid
+          else lo = mid
+        }
+        return hi
+      }
+      guess = earlier
+    } else {
+      guess += 60 * 60 * 1000
+    }
+  }
+  return guess
+}
+
+function startOfNextDay(ms) {
+  const day = calendarDay(new Date(ms))
+  let hi = ms + 26 * 60 * 60 * 1000
+  let lo = ms
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (calendarDay(new Date(mid)) === day) lo = mid
+    else hi = mid
+  }
+  return hi
 }
 
 function assertBelongs(table, id, projectId, label) {
@@ -1429,6 +1686,9 @@ module.exports = {
   deleteType,
   listIssues,
   listClaimedIssues,
+  startIssueTimer,
+  pauseIssueTimer,
+  summarizeIssueTime,
   createIssue,
   updateIssue,
   setIssueStatus,

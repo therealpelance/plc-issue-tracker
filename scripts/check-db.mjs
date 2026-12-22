@@ -723,3 +723,90 @@ test("an older database keeps routines until each one is assigned to a program",
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("issue timers keep each person's time and the issue total", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-time-"))
+  const file = join(dir, "time.sqlite")
+  try {
+    db.openDatabase(file)
+    const project = db.createProject("Line 3")
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const first = db.createIssue({
+      projectId: project.id,
+      name: "First",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: bug.id,
+    })
+    const second = db.createIssue({
+      projectId: project.id,
+      name: "Second",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: bug.id,
+    })
+    const started = db.startIssueTimer(first.id, "ada")
+    assert.equal(started.timeRunning, true)
+    const moved = db.startIssueTimer(second.id, "ada")
+    assert.equal(moved.timeRunning, true)
+    const listed = db.listIssues(project.id, "ada")
+    assert.equal(listed.find((issue) => issue.id === first.id)?.timeRunning, false)
+    assert.equal(listed.find((issue) => issue.id === second.id)?.timeRunning, true)
+    db.pauseIssueTimer(second.id, "ada")
+    assert.throws(() => db.pauseIssueTimer(second.id, "ada"), /No timer is running/)
+    db.closeDatabase()
+
+    const raw = new DatabaseSync(file)
+    const insert = raw.prepare(
+      `INSERT INTO time_sessions (
+         id, issue_id, project_id, issue_name, project_name, username, started_at, ended_at, seconds
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    insert.run(
+      "ada-night",
+      first.id,
+      project.id,
+      "First",
+      "Line 3",
+      "ada",
+      "2026-12-21T04:30:00.000Z",
+      "2026-12-21T05:30:00.000Z",
+      3600
+    )
+    insert.run(
+      "grace-day",
+      first.id,
+      project.id,
+      "First",
+      "Line 3",
+      "grace",
+      "2026-12-21T15:00:00.000Z",
+      "2026-12-21T15:30:00.000Z",
+      1800
+    )
+    raw.close()
+
+    db.openDatabase(file)
+    const summary = db.summarizeIssueTime(
+      first.id,
+      Date.parse("2026-12-21T18:00:00.000Z")
+    )
+    assert.equal(summary.byUser.ada >= 3600, true)
+    assert.equal(summary.byUser.grace, 1800)
+    assert.equal(summary.totalSeconds, summary.byUser.ada + summary.byUser.grace)
+    const dec20 = summary.days.find((day) => day.day === "2026-12-20")
+    const dec21 = summary.days.find((day) => day.day === "2026-12-21")
+    assert.equal(dec20?.byUser.ada, 1800)
+    assert.equal(dec21?.byUser.ada >= 1800, true)
+    assert.equal(dec21?.byUser.grace, 1800)
+    assert.equal(summary.days.length, 5)
+    db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

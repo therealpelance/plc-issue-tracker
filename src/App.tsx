@@ -108,6 +108,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [routines, setRoutines] = useState<NamedOption[]>([])
   const [types, setTypes] = useState<NamedOption[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [pendingTimerId, setPendingTimerId] = useState<string | null>(null)
   const [booting, setBooting] = useState(true)
   const [bootError, setBootError] = useState<string | null>(null)
   const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null)
@@ -494,6 +496,27 @@ function Tracker({ api }: { api: IssueHubApi }) {
     }
   }
 
+  useEffect(() => {
+    if (!issues.some((issue) => issue.timeRunning)) return
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [issues])
+
+  async function toggleTimer(issue: Issue) {
+    setPendingTimerId(issue.id)
+    setBanner(null)
+    try {
+      if (issue.timeRunning) await unwrap(api.pauseIssueTimer(issue.id))
+      else await unwrap(api.startIssueTimer(issue.id))
+      setNowMs(Date.now())
+      refresh()
+    } catch (error) {
+      setBanner(messageOf(error))
+    } finally {
+      setPendingTimerId(null)
+    }
+  }
+
   async function toggleStatus(issue: Issue) {
     setPendingStatusId(issue.id)
     setBanner(null)
@@ -846,6 +869,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
             canEdit={userAccess.canEdit}
             pendingClaimId={pendingClaimId}
             pendingStatusId={pendingStatusId}
+            pendingTimerId={pendingTimerId}
+            nowMs={nowMs}
             onQuery={setQuery}
             onTypeFilter={setTypeFilter}
             onSortKey={(next) => {
@@ -858,6 +883,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
             onClaim={(issue) => void toggleClaim(issue)}
             onAssign={setAssigning}
             onToggleStatus={(issue) => void toggleStatus(issue)}
+            onToggleTimer={(issue) => void toggleTimer(issue)}
           />
         ) : !project ? (
           <div className="flex flex-1 items-center justify-center p-8">
@@ -1084,10 +1110,13 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               canEdit={userAccess.canEdit}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
+                              pendingTimerId={pendingTimerId}
+                              nowMs={nowMs}
                               onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
                               onAssign={() => setAssigning(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
+                              onToggleTimer={() => void toggleTimer(issue)}
                             />
                           ))}
                         </ul>
@@ -1135,10 +1164,13 @@ function Tracker({ api }: { api: IssueHubApi }) {
                               canEdit={userAccess.canEdit}
                               pendingClaimId={pendingClaimId}
                               pendingStatusId={pendingStatusId}
+                              pendingTimerId={pendingTimerId}
+                              nowMs={nowMs}
                               onEdit={() => void openEdit(issue)}
                               onClaim={() => void toggleClaim(issue)}
                               onAssign={() => setAssigning(issue)}
                               onToggleStatus={() => void toggleStatus(issue)}
+                              onToggleTimer={() => void toggleTimer(issue)}
                             />
                           ))}
                         </ul>
@@ -1415,6 +1447,8 @@ function ClaimsView({
   canEdit,
   pendingClaimId,
   pendingStatusId,
+  pendingTimerId,
+  nowMs,
   onQuery,
   onTypeFilter,
   onSortKey,
@@ -1424,6 +1458,7 @@ function ClaimsView({
   onClaim,
   onAssign,
   onToggleStatus,
+  onToggleTimer,
 }: {
   projects: Project[]
   issues: Issue[]
@@ -1438,6 +1473,8 @@ function ClaimsView({
   canEdit: boolean
   pendingClaimId: string | null
   pendingStatusId: string | null
+  pendingTimerId: string | null
+  nowMs: number
   onQuery: (value: string) => void
   onTypeFilter: (value: string) => void
   onSortKey: (value: IssueSort) => void
@@ -1447,6 +1484,7 @@ function ClaimsView({
   onClaim: (issue: Issue) => void
   onAssign: (issue: Issue) => void
   onToggleStatus: (issue: Issue) => void
+  onToggleTimer: (issue: Issue) => void
 }) {
   const openIssues = issues.filter((issue) => issue.status === "open")
   const groups = projects
@@ -1578,10 +1616,13 @@ function ClaimsView({
                       canEdit={canEdit}
                       pendingClaimId={pendingClaimId}
                       pendingStatusId={pendingStatusId}
+                      pendingTimerId={pendingTimerId}
+                      nowMs={nowMs}
                       onEdit={() => onEdit(issue)}
                       onClaim={() => onClaim(issue)}
                       onAssign={() => onAssign(issue)}
                       onToggleStatus={() => onToggleStatus(issue)}
+                      onToggleTimer={() => onToggleTimer(issue)}
                     />
                   ))}
                 </ul>
@@ -1641,23 +1682,39 @@ function IssueRow({
   canEdit,
   pendingClaimId,
   pendingStatusId,
+  pendingTimerId,
+  nowMs,
   onEdit,
   onClaim,
   onAssign,
   onToggleStatus,
+  onToggleTimer,
 }: {
   issue: Issue
   currentUser: string | null
   canEdit: boolean
   pendingClaimId: string | null
   pendingStatusId: string | null
+  pendingTimerId: string | null
+  nowMs: number
   onEdit: () => void
   onClaim: () => void
   onAssign: () => void
   onToggleStatus: () => void
+  onToggleTimer: () => void
 }) {
   const holder = issue.claimedBy ? accountName(issue.claimedBy) : null
   const canRelease = holder !== null && (holder === currentUser || canEdit)
+  const runningSeconds =
+    issue.timeRunning && issue.timeStartedAt
+      ? Math.max(0, Math.floor((nowMs - Date.parse(issue.timeStartedAt)) / 1000))
+      : 0
+  const shownTotal = issue.timeRunning
+    ? Math.max(
+        0,
+        issue.timeTotalSeconds - issue.timeSessionSeconds + runningSeconds
+      )
+    : issue.timeTotalSeconds
   return (
     <li className="flex items-start gap-3 border-b bg-background px-5 py-3">
       <div className="flex w-28 shrink-0 flex-col items-start gap-1 pt-0.5">
@@ -1702,7 +1759,7 @@ function IssueRow({
           </p>
         ) : null}
       </button>
-      <div className="flex w-56 shrink-0 flex-col items-end gap-1 text-right">
+      <div className="flex w-64 shrink-0 flex-col items-end gap-1 text-right">
         <span className="text-xs text-muted-foreground">
           {formatDate(issue.updatedAt)}
         </span>
@@ -1760,6 +1817,22 @@ function IssueRow({
             </>
           )}
         </div>
+        {issue.timeRunning ? (
+          <span className="font-mono text-xs leading-snug">
+            Current {formatTimer(runningSeconds)}
+            <br />
+            Total {formatTimer(shownTotal)}
+          </span>
+        ) : null}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pendingTimerId === issue.id || currentUser === null}
+          onClick={onToggleTimer}
+        >
+          {issue.timeRunning ? "Pause issue" : "Start issue"}
+        </Button>
         <Button
           type="button"
           size="sm"
@@ -1777,6 +1850,14 @@ function IssueRow({
       </div>
     </li>
   )
+}
+
+function formatTimer(totalSeconds: number) {
+  const seconds = Math.max(0, Math.floor(totalSeconds))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  return `${hours}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`
 }
 
 function DueAttentionBadge({ attention }: { attention: DueAttention | null }) {

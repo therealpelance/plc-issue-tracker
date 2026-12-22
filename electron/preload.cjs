@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld("issuehub", {
   assignIssue: (id, userId) => invoke("issues:assign", { id, userId }),
   releaseIssue: (id) => invoke("issues:release", { id }),
   deleteIssue: (id) => invoke("issues:delete", { id }),
+  startIssueTimer: (id) => invoke("issues:startTimer", { id }),
+  pauseIssueTimer: (id) => invoke("issues:pauseTimer", { id }),
   checkForUpdate: () => invoke("updates:check"),
   installUpdate: () => invoke("updates:install"),
   installedUpdate: () => invoke("updates:installed"),

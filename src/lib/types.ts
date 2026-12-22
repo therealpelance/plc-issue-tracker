@@ -62,6 +62,10 @@ export type Issue = {
   resolvedBy: string | null
   createdAt: string
   updatedAt: string
+  timeTotalSeconds: number
+  timeRunning: boolean
+  timeStartedAt: string | null
+  timeSessionSeconds: number
 }
 
 export type IssueInput = {
@@ -176,6 +180,8 @@ export type IssueHubApi = {
   assignIssue: (id: string, userId: string) => Promise<ApiResult<Issue>>
   releaseIssue: (id: string) => Promise<ApiResult<Issue>>
   deleteIssue: (id: string) => Promise<ApiResult<null>>
+  startIssueTimer: (id: string) => Promise<ApiResult<Issue>>
+  pauseIssueTimer: (id: string) => Promise<ApiResult<Issue>>
   checkForUpdate: () => Promise<ApiResult<UpdateOffer | null>>
   installUpdate: () => Promise<ApiResult<UpdateOffer>>
   installedUpdate: () => Promise<ApiResult<InstalledUpdate | null>>

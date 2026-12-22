@@ -1155,6 +1155,7 @@ function readIssueInput(input, existingProjectId) {
 
 function createIssue(input, actor) {
   const fields = readIssueInput(input, null)
+  const claimedBy = claimedByForCreate(input)
   const resolvedBy = resolvedByFor(null, fields.status, null, actor)
   const existing = countOf(
     "SELECT COUNT(*) AS n FROM issues WHERE project_id = ?",
@@ -1170,7 +1171,7 @@ function createIssue(input, actor) {
       `INSERT INTO issues (
          id, project_id, name, description, program_id, routine_id, rung, type_id, status,
          priority, due_date, claimed_by, resolved_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       id,
@@ -1184,11 +1185,24 @@ function createIssue(input, actor) {
       fields.status,
       fields.priority,
       fields.dueDate,
+      claimedBy,
       resolvedBy,
       now,
       now
     )
   return getIssue(id)
+}
+
+function claimedByForCreate(input) {
+  if (!input || input.assigneeId === undefined || input.assigneeId === null || input.assigneeId === "") {
+    return null
+  }
+  const userId = requireId(input.assigneeId, "User")
+  const user = requireDb()
+    .prepare("SELECT username FROM users WHERE id = ?")
+    .get(userId)
+  if (!user) throw new AppError("That user was not found.")
+  return cleanActor(user.username)
 }
 
 function updateIssue(id, input, actor) {

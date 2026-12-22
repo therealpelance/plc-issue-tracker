@@ -1315,6 +1315,8 @@ function Tracker({ api }: { api: IssueHubApi }) {
           programs={programs}
           routines={routines}
           types={types}
+          api={api}
+          currentUser={currentUser}
           onOpenChange={(open) => {
             setIssueOpen(open)
             if (!open) setEditing(null)

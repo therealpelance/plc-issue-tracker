@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
+import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -37,7 +38,14 @@ import {
   type Priority,
 } from "@/lib/dates"
 import { messageOf } from "@/lib/format"
-import type { Issue, IssueInput, IssueStatus, NamedOption } from "@/lib/types"
+import type {
+  AppUser,
+  Issue,
+  IssueHubApi,
+  IssueInput,
+  IssueStatus,
+  NamedOption,
+} from "@/lib/types"
 
 export type IssueDraft = {
   name: string
@@ -87,6 +95,8 @@ export function IssueDialog({
   programs,
   routines,
   types,
+  api,
+  currentUser,
   onOpenChange,
   onManagePrograms,
   onManageRoutines,
@@ -100,6 +110,8 @@ export function IssueDialog({
   programs: NamedOption[]
   routines: NamedOption[]
   types: NamedOption[]
+  api: IssueHubApi | undefined
+  currentUser: string | null
   onOpenChange: (open: boolean) => void
   onManagePrograms: () => void
   onManageRoutines: () => void
@@ -119,6 +131,10 @@ export function IssueDialog({
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [assigneeId, setAssigneeId] = useState<string | null>(null)
+  const [assigning, setAssigning] = useState(false)
+  const [users, setUsers] = useState<AppUser[] | null>(null)
+  const [usersError, setUsersError] = useState<string | null>(null)
 
   const programValue = programs.some((item) => item.id === programId)
     ? programId
@@ -146,6 +162,26 @@ export function IssueDialog({
   const typeValue = types.some((item) => item.id === typeId)
     ? typeId
     : (types[0]?.id ?? "")
+  const selfName = currentUser ? accountName(currentUser) : null
+  const selfUser = users?.find((user) => user.username === selfName) ?? null
+  const assignee = users?.find((user) => user.id === assigneeId) ?? null
+
+  useEffect(() => {
+    if (editing || !api) return
+    let cancelled = false
+    void api.listUsers().then((result) => {
+      if (cancelled) return
+      if (!result.ok) {
+        setUsersError(result.error)
+        setUsers([])
+        return
+      }
+      setUsers(result.data)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [api, editing])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -185,6 +221,7 @@ export function IssueDialog({
         status,
         priority,
         dueDate: due,
+        assigneeId: editing ? undefined : assigneeId,
       })
       onOpenChange(false)
     } catch (caught) {
@@ -338,6 +375,76 @@ export function IssueDialog({
               </Select>
             </div>
             <DueDateField value={dueDate} onChange={setDueDate} />
+            {editing ? null : (
+              <div className="grid gap-2 sm:col-span-2">
+                <Label>Claimed by</Label>
+                {assignee ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm">
+                      {assignee.username === selfName
+                        ? `Claimed by you (${assignee.username})`
+                        : `Assigned to ${assignee.username}`}
+                      {assignee.fullName ? ` · ${assignee.fullName}` : ""}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setAssigneeId(null)
+                        setAssigning(false)
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!selfUser}
+                      onClick={() => {
+                        if (!selfUser) return
+                        setAssigneeId(selfUser.id)
+                        setAssigning(false)
+                      }}
+                    >
+                      Claim
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={users === null || users.length === 0}
+                      onClick={() => setAssigning((open) => !open)}
+                    >
+                      Assign
+                    </Button>
+                  </div>
+                )}
+                {assigning && !assignee ? (
+                  <UserPicker
+                    users={users}
+                    error={usersError}
+                    onPick={(id) => {
+                      setAssigneeId(id)
+                      setAssigning(false)
+                    }}
+                  />
+                ) : null}
+                {usersError && !assigning ? (
+                  <p className="text-xs text-destructive" role="alert">
+                    {usersError}
+                  </p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  Leave this unclaimed, claim it for yourself, or assign it to
+                  someone else. The choice is saved with the issue.
+                </p>
+              </div>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="issue-status">Status</Label>
               <Select
@@ -408,6 +515,65 @@ export function IssueDialog({
       </AlertDialog>
     </Dialog>
   )
+}
+
+function UserPicker({
+  users,
+  error,
+  onPick,
+}: {
+  users: AppUser[] | null
+  error: string | null
+  onPick: (id: string) => void
+}) {
+  if (error) {
+    return (
+      <p className="text-sm text-destructive" role="alert">
+        {error}
+      </p>
+    )
+  }
+  if (users === null) {
+    return <p className="text-sm text-muted-foreground">Loading users…</p>
+  }
+  if (users.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No users have opened this database yet.
+      </p>
+    )
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border">
+      <div className="grid grid-cols-2 gap-3 border-b bg-muted/50 px-3 py-2 text-sm font-medium">
+        <span>Username</span>
+        <span>Full name</span>
+      </div>
+      <div className="max-h-40 overflow-y-auto">
+        {users.map((user) => (
+          <button
+            key={user.id}
+            type="button"
+            className={cn(
+              "grid w-full grid-cols-2 gap-3 border-t px-3 py-2 text-left text-sm first:border-t-0 hover:bg-muted/70"
+            )}
+            onClick={() => onPick(user.id)}
+          >
+            <span className="truncate">{user.username}</span>
+            <span className="truncate text-muted-foreground">
+              {user.fullName || "—"}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function accountName(value: string) {
+  const slash = Math.max(value.lastIndexOf("\\"), value.lastIndexOf("/"))
+  const name = slash >= 0 ? value.slice(slash + 1) : value
+  return name.trim()
 }
 
 function ChoiceField({

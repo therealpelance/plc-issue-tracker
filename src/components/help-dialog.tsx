@@ -104,7 +104,8 @@ export function HelpDialog({
               <span className="font-medium">New issue</span>. Each issue has a
               name, a description, a program, a routine, a rung, a type, a
               priority, and an optional due date. Type a due date as MM/DD/YYYY
-              or pick it from the calendar.
+              or pick it from the calendar. You can also Claim the new issue
+              for yourself, or Assign it to a registered user, before you save.
             </p>
             <p>
               Priority is Low, Medium, High, or Critical. In the list, Low is

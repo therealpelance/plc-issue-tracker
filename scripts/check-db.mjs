@@ -485,6 +485,53 @@ test("assigning an issue gives it to a registered user", () => {
     )
     assert.throws(() => db.assignIssue(issue.id, "not-a-user"), /not found/)
     assert.throws(() => db.assignIssue("missing-issue", ada.id), /not found/)
+
+    const claimedOnCreate = db.createIssue(
+      {
+        projectId: project.id,
+        name: "Claimed while logging",
+        description: "",
+        programId: null,
+        routineId: null,
+        rung: "",
+        typeId: bug.id,
+        assigneeId: ada.id,
+      },
+      "ada"
+    )
+    assert.equal(claimedOnCreate.claimedBy, "ada")
+    const assignedOnCreate = db.createIssue(
+      {
+        projectId: project.id,
+        name: "Assigned while logging",
+        description: "",
+        programId: null,
+        routineId: null,
+        rung: "",
+        typeId: bug.id,
+        assigneeId: grace.id,
+      },
+      "ada"
+    )
+    assert.equal(assignedOnCreate.claimedBy, "grace")
+    assert.equal(issue.claimedBy, null)
+    assert.throws(
+      () =>
+        db.createIssue(
+          {
+            projectId: project.id,
+            name: "Unknown person",
+            description: "",
+            programId: null,
+            routineId: null,
+            rung: "",
+            typeId: bug.id,
+            assigneeId: "not-a-user",
+          },
+          "ada"
+        ),
+      /not found/
+    )
   } finally {
     db.closeDatabase()
   }

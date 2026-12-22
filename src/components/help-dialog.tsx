@@ -164,8 +164,10 @@ export function HelpDialog({
               changes to Pause issue while your timer is running. While it is
               running, the issue shows the current session time and the total
               time recorded for that issue. Time is kept for the issue, the
-              project, and the person who recorded it. Starting a timer on
-              another issue pauses the one you already have running.
+              project, and the person who recorded it. Every recorded session
+              is kept. Starting a timer on another issue pauses the one you
+              already have running. Resolving an issue stops any timer running
+              on that issue.
             </p>
             <p>
               <span className="font-medium">My claims</span> in the sidebar

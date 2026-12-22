@@ -803,7 +803,40 @@ test("issue timers keep each person's time and the issue total", () => {
     assert.equal(dec20?.byUser.ada, 1800)
     assert.equal(dec21?.byUser.ada >= 1800, true)
     assert.equal(dec21?.byUser.grace, 1800)
-    assert.equal(summary.days.length, 5)
+    assert.equal(summary.days.some((day) => day.day === "2026-12-20"), true)
+    assert.equal(summary.days.some((day) => day.day === "2026-12-21"), true)
+
+    const old = new DatabaseSync(file)
+    old.prepare(
+      `INSERT INTO time_sessions (
+         id, issue_id, project_id, issue_name, project_name, username, started_at, ended_at, seconds
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      "ada-old",
+      first.id,
+      project.id,
+      "First",
+      "Line 3",
+      "ada",
+      "2026-11-01T15:00:00.000Z",
+      "2026-11-01T15:10:00.000Z",
+      600
+    )
+    old.close()
+    const kept = db.summarizeIssueTime(
+      first.id,
+      Date.parse("2026-12-21T18:00:00.000Z")
+    )
+    assert.equal(
+      kept.days.find((day) => day.day === "2026-11-01")?.byUser.ada,
+      600
+    )
+
+    db.startIssueTimer(second.id, "grace")
+    db.setIssueStatus(second.id, "resolved", "ada")
+    const afterResolve = db.listIssues(project.id, "grace").find((issue) => issue.id === second.id)
+    assert.equal(afterResolve?.timeRunning, false)
+    assert.equal(afterResolve?.status, "resolved")
     db.closeDatabase()
   } finally {
     db.closeDatabase()

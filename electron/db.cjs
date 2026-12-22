@@ -1259,20 +1259,15 @@ function pauseSession(session) {
 
 function summarizeIssueTime(issueId, nowMs = Date.now()) {
   issueId = requireId(issueId, "Issue")
-  const days = recentDays(nowMs)
-  const empty = () => ({
-    totalSeconds: 0,
-    byUser: {},
-    days: days.map((day) => ({ day, seconds: 0, byUser: {} })),
-  })
-  if (!timeTableReady()) return empty()
+  const summary = { totalSeconds: 0, byUser: {}, days: [] }
+  if (!timeTableReady()) return summary
   const sessions = requireDb()
     .prepare(
       `SELECT username, started_at, ended_at, seconds
        FROM time_sessions WHERE issue_id = ?`
     )
     .all(issueId)
-  const summary = empty()
+  const days = new Map()
   for (const session of sessions) {
     const started = Date.parse(session.started_at)
     const ended = session.ended_at ? Date.parse(session.ended_at) : nowMs
@@ -1284,25 +1279,19 @@ function summarizeIssueTime(issueId, nowMs = Date.now()) {
     summary.totalSeconds += total
     summary.byUser[username] = (summary.byUser[username] ?? 0) + total
     const slices = millisecondsByDay(started, ended)
-    for (const day of summary.days) {
-      const seconds = Math.floor((slices.get(day.day) ?? 0) / 1000)
+    for (const [day, milliseconds] of slices) {
+      const seconds = Math.floor(milliseconds / 1000)
       if (seconds === 0) continue
-      day.seconds += seconds
-      day.byUser[username] = (day.byUser[username] ?? 0) + seconds
+      const entry = days.get(day) ?? { day, seconds: 0, byUser: {} }
+      entry.seconds += seconds
+      entry.byUser[username] = (entry.byUser[username] ?? 0) + seconds
+      days.set(day, entry)
     }
   }
+  summary.days = [...days.values()].sort((left, right) =>
+    right.day.localeCompare(left.day)
+  )
   return summary
-}
-
-function recentDays(nowMs) {
-  const days = []
-  let cursor = nowMs
-  for (let index = 0; index < 5; index += 1) {
-    const day = calendarDay(new Date(cursor))
-    days.push(day)
-    cursor = startOfDay(day) - 1
-  }
-  return days
 }
 
 function millisecondsByDay(started, ended) {
@@ -1316,31 +1305,6 @@ function millisecondsByDay(started, ended) {
     cursor = sliceEnd
   }
   return slices
-}
-
-function startOfDay(day) {
-  let guess = Date.parse(`${day}T05:00:00.000Z`)
-  if (!Number.isFinite(guess)) return Date.now()
-  for (let step = 0; step < 8; step += 1) {
-    const current = calendarDay(new Date(guess))
-    if (current === day) {
-      const earlier = guess - 60 * 60 * 1000
-      if (calendarDay(new Date(earlier)) !== day) {
-        let lo = earlier
-        let hi = guess
-        while (hi - lo > 1) {
-          const mid = Math.floor((lo + hi) / 2)
-          if (calendarDay(new Date(mid)) === day) hi = mid
-          else lo = mid
-        }
-        return hi
-      }
-      guess = earlier
-    } else {
-      guess += 60 * 60 * 1000
-    }
-  }
-  return guess
 }
 
 function startOfNextDay(ms) {
@@ -1476,26 +1440,29 @@ function updateIssue(id, input, actor) {
     actor
   )
   const now = new Date().toISOString()
-  requireDb()
-    .prepare(
-      `UPDATE issues
-       SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, priority = ?, due_date = ?, resolved_by = ?, updated_at = ?
-       WHERE id = ?`
-    )
-    .run(
-      fields.name,
-      fields.description,
-      fields.programId,
-      fields.routineId,
-      fields.rung,
-      fields.typeId,
-      fields.status,
-      fields.priority,
-      fields.dueDate,
-      resolvedBy,
-      now,
-      id
-    )
+  withTransaction(() => {
+    if (fields.status === "resolved") pauseRunningTimersForIssue(id)
+    requireDb()
+      .prepare(
+        `UPDATE issues
+         SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, priority = ?, due_date = ?, resolved_by = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        fields.name,
+        fields.description,
+        fields.programId,
+        fields.routineId,
+        fields.rung,
+        fields.typeId,
+        fields.status,
+        fields.priority,
+        fields.dueDate,
+        resolvedBy,
+        now,
+        id
+      )
+  })
   return getIssue(id)
 }
 
@@ -1511,12 +1478,27 @@ function setIssueStatus(id, status, actor) {
   if (!current) throw new AppError("That issue was not found.")
   const resolvedBy = resolvedByFor(current.status, status, current.resolved_by, actor)
   const now = new Date().toISOString()
-  requireDb()
-    .prepare(
-      "UPDATE issues SET status = ?, resolved_by = ?, updated_at = ? WHERE id = ?"
-    )
-    .run(status, resolvedBy, now, id)
+  withTransaction(() => {
+    if (status === "resolved") pauseRunningTimersForIssue(id)
+    requireDb()
+      .prepare(
+        "UPDATE issues SET status = ?, resolved_by = ?, updated_at = ? WHERE id = ?"
+      )
+      .run(status, resolvedBy, now, id)
+  })
   return getIssue(id)
+}
+
+function pauseRunningTimersForIssue(issueId) {
+  if (!timeTableReady()) return
+  const running = requireDb()
+    .prepare(
+      `SELECT id, issue_id, started_at
+       FROM time_sessions
+       WHERE issue_id = ? AND ended_at IS NULL`
+    )
+    .all(issueId)
+  for (const session of running) pauseSession(session)
 }
 
 function claimIssue(id, actor) {

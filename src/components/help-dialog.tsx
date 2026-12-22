@@ -177,6 +177,22 @@ export function HelpDialog({
             </p>
           </section>
           <section className="space-y-2">
+            <h2 className="font-medium">Reports</h2>
+            <p>
+              <span className="font-medium">Reports</span> under the View menu,
+              or in the sidebar, opens resolved-issue reports and time reports.
+              Each report uses a list, bar graph, line graph, or pie chart.
+              Filter by date, project, program, routine, and type. Dates are
+              MM/DD/YYYY.
+            </p>
+            <p>
+              Time reports show the time you recorded. Combined totals include
+              time recorded by everyone. Someone who can edit users can see
+              everyone's time and resolved work, and can filter those reports
+              by one or more users.
+            </p>
+          </section>
+          <section className="space-y-2">
             <h2 className="font-medium">Users</h2>
             <p>
               Opening the database records the signed-in account if it is not

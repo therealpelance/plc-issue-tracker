@@ -109,6 +109,105 @@ export type LogixImportResult = {
   project: Project
 }
 
+export type ReportOption = {
+  id: string
+  name: string
+}
+
+export type ReportProgram = ReportOption & {
+  projectId: string
+}
+
+export type ReportRoutine = ReportProgram & {
+  programId: string | null
+}
+
+export type ReportOptions = {
+  editor: boolean
+  projects: ReportOption[]
+  programs: ReportProgram[]
+  routines: ReportRoutine[]
+  types: ReportOption[]
+  users: AppUser[]
+}
+
+export type ReportFilters = {
+  from: string
+  to: string
+  projectId: string | null
+  programId: string | null
+  routineId: string | null
+  typeId: string | null
+  programName: string | null
+  routineName: string | null
+  usernames: string[]
+}
+
+export type ResolvedReportRow = {
+  id: string
+  name: string
+  projectName: string
+  programName: string | null
+  routineName: string | null
+  typeName: string | null
+  resolvedBy: string | null
+  resolvedAt: string
+  day: string
+}
+
+export type CountRow = {
+  name: string
+  count: number
+}
+
+export type TimeGroupRow = {
+  name: string
+  seconds: number
+  totalSeconds: number
+}
+
+export type TimeIssueRow = {
+  name: string
+  projectName: string
+  seconds: number
+  totalSeconds: number
+}
+
+export type TimeLogRow = {
+  id: string
+  issueName: string
+  projectName: string
+  programName: string | null
+  routineName: string | null
+  typeName: string | null
+  username: string
+  startedAt: string
+  endedAt: string | null
+  seconds: number
+  running: boolean
+}
+
+export type ReportResult = {
+  editor: boolean
+  resolvedCount: number
+  ownSeconds: number
+  totalSeconds: number
+  resolved: ResolvedReportRow[]
+  resolvedByDay: { day: string; count: number }[]
+  resolvedByProject: CountRow[]
+  resolvedByType: CountRow[]
+  resolvedByProgram: CountRow[]
+  resolvedByRoutine: CountRow[]
+  resolvedByPerson: CountRow[]
+  timeByDay: { day: string; seconds: number; totalSeconds: number }[]
+  timeByIssue: TimeIssueRow[]
+  timeByProject: TimeGroupRow[]
+  timeByType: TimeGroupRow[]
+  timeByProgram: TimeGroupRow[]
+  timeByUser: { name: string; seconds: number }[]
+  timeLog: TimeLogRow[]
+}
+
 export type IssueHubApi = {
   currentUser: () => Promise<ApiResult<string>>
   getDatabase: () => Promise<ApiResult<DatabaseSettings>>
@@ -124,6 +223,9 @@ export type IssueHubApi = {
   onOpenAppearance: (callback: () => void) => () => void
   onOpenUsers: (callback: () => void) => () => void
   onOpenHelp: (callback: () => void) => () => void
+  onOpenReports: (callback: () => void) => () => void
+  reportOptions: () => Promise<ApiResult<ReportOptions>>
+  runReport: (filters: ReportFilters) => Promise<ApiResult<ReportResult>>
   listUsers: () => Promise<ApiResult<AppUser[]>>
   userAccess: () => Promise<ApiResult<UserAccess>>
   saveUsers: (

@@ -33,6 +33,13 @@ contextBridge.exposeInMainWorld("issuehub", {
     ipcRenderer.on("help:open", listener)
     return () => ipcRenderer.removeListener("help:open", listener)
   },
+  onOpenReports: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on("reports:open", listener)
+    return () => ipcRenderer.removeListener("reports:open", listener)
+  },
+  reportOptions: () => invoke("reports:options"),
+  runReport: (filters) => invoke("reports:run", filters),
   listUsers: () => invoke("users:list"),
   userAccess: () => invoke("users:access"),
   saveUsers: (users) => invoke("users:save", { users }),

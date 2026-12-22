@@ -843,3 +843,178 @@ test("issue timers keep each person's time and the issue total", () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("reports filter resolved issues and hide other people's time", () => {
+  const dir = mkdtempSync(join(tmpdir(), "issuehub-reports-"))
+  const file = join(dir, "reports.sqlite")
+  try {
+    db.openDatabase(file)
+    const bug = db.listTypes().find((type) => type.name === "Bug")
+    const change = db.listTypes().find((type) => type.name === "Change")
+    const project = db.createProject("Line 3")
+    const program = db.createProgram(project.id, "MainProgram")
+    const routine = db.createRoutine(project.id, program.id, "AutoCycle")
+    const issue = db.createIssue({
+      projectId: project.id,
+      name: "Seal fault",
+      description: "",
+      programId: program.id,
+      routineId: routine.id,
+      rung: "4",
+      typeId: bug.id,
+    })
+    const other = db.createIssue({
+      projectId: project.id,
+      name: "Guard door",
+      description: "",
+      programId: null,
+      routineId: null,
+      rung: "",
+      typeId: change.id,
+    })
+    const resolved = db.setIssueStatus(issue.id, "resolved", "ada")
+    assert.equal(resolved.status, "resolved")
+    const kept = db.updateIssue(
+      issue.id,
+      {
+        projectId: project.id,
+        name: "Seal fault",
+        description: "Checked",
+        programId: program.id,
+        routineId: routine.id,
+        rung: "4",
+        typeId: bug.id,
+        status: "resolved",
+        priority: "medium",
+        dueDate: null,
+      },
+      "bob"
+    )
+    assert.equal(kept.resolvedBy, "ada")
+    db.setIssueStatus(other.id, "resolved", "bob")
+    const reopened = db.setIssueStatus(other.id, "open", "bob")
+    assert.equal(reopened.status, "open")
+    db.closeDatabase()
+
+    const raw = new DatabaseSync(file)
+    const resolvedAt = raw
+      .prepare("SELECT resolved_at, resolved_by FROM issues WHERE id = ?")
+      .get(issue.id)
+    assert.equal(typeof resolvedAt.resolved_at, "string")
+    assert.equal(resolvedAt.resolved_by, "ada")
+    const cleared = raw
+      .prepare("SELECT resolved_at FROM issues WHERE id = ?")
+      .get(other.id)
+    assert.equal(cleared.resolved_at, null)
+    raw.prepare("UPDATE issues SET resolved_at = ? WHERE id = ?").run(
+      "2026-12-10T16:00:00.000Z",
+      issue.id
+    )
+    raw.prepare("UPDATE issues SET resolved_at = NULL WHERE id = ?").run(issue.id)
+    raw.close()
+
+    db.openDatabase(file)
+    const backfilled = new DatabaseSync(file)
+    const filled = backfilled
+      .prepare("SELECT resolved_at FROM issues WHERE id = ?")
+      .get(issue.id)
+    backfilled.close()
+    assert.equal(typeof filled.resolved_at, "string")
+    db.closeDatabase()
+
+    const stamp = new DatabaseSync(file)
+    stamp.prepare("UPDATE issues SET resolved_at = ? WHERE id = ?").run(
+      "2026-12-10T16:00:00.000Z",
+      issue.id
+    )
+    const insert = stamp.prepare(
+      `INSERT INTO time_sessions (
+         id, issue_id, project_id, issue_name, project_name, username, started_at, ended_at, seconds
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    insert.run(
+      "ada-time",
+      issue.id,
+      project.id,
+      "Seal fault",
+      "Line 3",
+      "ada",
+      "2026-12-10T15:00:00.000Z",
+      "2026-12-10T15:30:00.000Z",
+      1800
+    )
+    insert.run(
+      "bob-time",
+      issue.id,
+      project.id,
+      "Seal fault",
+      "Line 3",
+      "bob",
+      "2026-12-10T16:00:00.000Z",
+      "2026-12-10T17:00:00.000Z",
+      3600
+    )
+    stamp.close()
+
+    db.openDatabase(file)
+    const filters = {
+      from: "12/01/2026",
+      to: "12/15/2026",
+      projectId: project.id,
+      programId: program.id,
+      routineId: routine.id,
+      typeId: bug.id,
+      usernames: [],
+    }
+    const mine = db.runReport(filters, "ada", false)
+    assert.equal(mine.editor, false)
+    assert.equal(mine.resolvedCount, 1)
+    assert.equal(mine.resolved[0].name, "Seal fault")
+    assert.equal(mine.ownSeconds, 1800)
+    assert.equal(mine.totalSeconds, 5400)
+    assert.equal(mine.timeByUser.length, 0)
+    assert.equal(
+      mine.timeLog.every((row) => row.username === "ada"),
+      true
+    )
+    assert.equal(mine.timeByIssue[0].seconds, 1800)
+    assert.equal(mine.timeByIssue[0].totalSeconds, 5400)
+    assert.equal(db.reportOptions(false).users.length, 0)
+
+    const editor = db.runReport({ ...filters, usernames: ["bob"] }, "ada", true)
+    assert.equal(editor.editor, true)
+    assert.equal(editor.resolvedCount, 0)
+    assert.equal(editor.ownSeconds, 3600)
+    assert.equal(editor.totalSeconds, 3600)
+    assert.deepEqual(editor.timeByUser, [{ name: "bob", seconds: 3600 }])
+    assert.equal(editor.timeLog[0].username, "bob")
+    assert.equal(editor.timeByProject[0].seconds, 3600)
+
+    const everyone = db.runReport(filters, "ada", true)
+    assert.equal(everyone.resolvedCount, 1)
+    assert.equal(everyone.ownSeconds, 5400)
+    assert.equal(everyone.timeByUser.length, 2)
+    assert.equal(
+      everyone.timeByUser.every((row) => row.seconds === 1800 || row.seconds === 3600),
+      true
+    )
+    assert.equal(everyone.timeByType[0].seconds, 5400)
+
+    const outside = db.runReport(
+      { ...filters, from: "12/11/2026", to: "12/12/2026" },
+      "ada",
+      true
+    )
+    assert.equal(outside.resolvedCount, 0)
+    assert.equal(outside.totalSeconds, 0)
+
+    const wrongType = db.runReport({ ...filters, typeId: change.id }, "ada", false)
+    assert.equal(wrongType.resolvedCount, 0)
+    assert.equal(wrongType.ownSeconds, 0)
+    assert.equal(wrongType.totalSeconds, 0)
+    db.closeDatabase()
+  } finally {
+    db.closeDatabase()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

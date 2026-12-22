@@ -37,6 +37,8 @@ Use the same file on every computer. The first person to open a new path creates
 
 Map or mount the shared folder on each computer before opening IssueHub. The share needs normal file locking, which a Windows file share provides. The list refreshes while IssueHub is open, so changes from other people show up.
 
+View → Reports opens resolved-issue reports and time reports. Filter them by date, project, program, routine, and type. Time reports show your own time, and combined totals include everyone. Someone who can edit users can see everyone's time and filter by user.
+
 IssueHub shows the account logged into that computer, such as "Logged in as jsmith". Each issue starts unclaimed. Claim records that account on the shared database, so the other computers show who has it. Resolving an issue records who resolved it. Each issue has a priority of Low, Medium, High, or Critical, and an optional due date. Projects in the sidebar can be grouped into folders. Drag a project onto a folder to file it, or drag it back out. Deleting a folder leaves its projects in the main list. Archived Projects is always at the bottom of that list and starts collapsed. Drag a finished project there when you still want its issue history later. That folder cannot be renamed or deleted.
 
 Who can edit users is kept in a text file. Put one account name on each line, without a domain. A line that starts with # is a note. Save the file. The next time that person opens IssueHub, the account is allowed or not. A new installer is not required.

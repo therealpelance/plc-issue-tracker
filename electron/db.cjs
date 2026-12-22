@@ -190,12 +190,29 @@ function migrate(db) {
   `)
   ensureColumn(db, "issues", "claimed_by", "TEXT")
   ensureColumn(db, "issues", "resolved_by", "TEXT")
+  ensureColumn(db, "issues", "resolved_at", "TEXT")
   ensureColumn(db, "issues", "priority", "TEXT NOT NULL DEFAULT 'medium'")
   ensureColumn(db, "issues", "due_date", "TEXT")
   ensureColumn(db, "projects", "folder_id", "TEXT")
   ensureColumn(db, "projects", "acd_path", "TEXT")
   ensureColumn(db, "folders", "kind", "TEXT NOT NULL DEFAULT 'user'")
   migrateRoutinePrograms(db)
+  backfillResolvedAt(db)
+}
+
+function backfillResolvedAt(db) {
+  const pending = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM issues
+       WHERE status = 'resolved' AND (resolved_at IS NULL OR resolved_at = '')`
+    )
+    .get()
+  if (!pending || Number(pending.n) === 0) return
+  // Older rows have no resolve time. The last update is the closest date still stored.
+  db.exec(
+    `UPDATE issues SET resolved_at = updated_at
+     WHERE status = 'resolved' AND (resolved_at IS NULL OR resolved_at = '')`
+  )
 }
 
 function migrateRoutinePrograms(db) {
@@ -260,6 +277,12 @@ function resolvedByFor(previousStatus, nextStatus, previousResolvedBy, actor) {
     return cleanActor(previousResolvedBy)
   }
   return cleanActor(actor)
+}
+
+function resolvedAtFor(previousStatus, nextStatus, previousResolvedAt, now) {
+  if (nextStatus !== "resolved") return null
+  if (previousStatus === "resolved" && previousResolvedAt) return previousResolvedAt
+  return now
 }
 
 function seedArchiveFolder() {
@@ -1378,6 +1401,8 @@ function createIssue(input, actor) {
   const fields = readIssueInput(input, null)
   const claimedBy = claimedByForCreate(input)
   const resolvedBy = resolvedByFor(null, fields.status, null, actor)
+  const now = new Date().toISOString()
+  const resolvedAt = resolvedAtFor(null, fields.status, null, now)
   const existing = countOf(
     "SELECT COUNT(*) AS n FROM issues WHERE project_id = ?",
     fields.projectId
@@ -1386,13 +1411,12 @@ function createIssue(input, actor) {
     throw new AppError("This project already has 5000 issues.")
   }
   const id = randomUUID()
-  const now = new Date().toISOString()
   requireDb()
     .prepare(
       `INSERT INTO issues (
          id, project_id, name, description, program_id, routine_id, rung, type_id, status,
-         priority, due_date, claimed_by, resolved_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         priority, due_date, claimed_by, resolved_by, resolved_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       id,
@@ -1408,6 +1432,7 @@ function createIssue(input, actor) {
       fields.dueDate,
       claimedBy,
       resolvedBy,
+      resolvedAt,
       now,
       now
     )
@@ -1429,7 +1454,9 @@ function claimedByForCreate(input) {
 function updateIssue(id, input, actor) {
   id = requireId(id, "Issue")
   const current = requireDb()
-    .prepare("SELECT project_id, status, resolved_by FROM issues WHERE id = ?")
+    .prepare(
+      "SELECT project_id, status, resolved_by, resolved_at FROM issues WHERE id = ?"
+    )
     .get(id)
   if (!current) throw new AppError("That issue was not found.")
   const fields = readIssueInput(input, current.project_id)
@@ -1440,12 +1467,18 @@ function updateIssue(id, input, actor) {
     actor
   )
   const now = new Date().toISOString()
+  const resolvedAt = resolvedAtFor(
+    current.status,
+    fields.status,
+    current.resolved_at,
+    now
+  )
   withTransaction(() => {
     if (fields.status === "resolved") pauseRunningTimersForIssue(id)
     requireDb()
       .prepare(
         `UPDATE issues
-         SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, priority = ?, due_date = ?, resolved_by = ?, updated_at = ?
+         SET name = ?, description = ?, program_id = ?, routine_id = ?, rung = ?, type_id = ?, status = ?, priority = ?, due_date = ?, resolved_by = ?, resolved_at = ?, updated_at = ?
          WHERE id = ?`
       )
       .run(
@@ -1459,6 +1492,7 @@ function updateIssue(id, input, actor) {
         fields.priority,
         fields.dueDate,
         resolvedBy,
+        resolvedAt,
         now,
         id
       )
@@ -1473,18 +1507,24 @@ function setIssueStatus(id, status, actor) {
     throw new AppError("Status must be open or resolved.")
   }
   const current = requireDb()
-    .prepare("SELECT status, resolved_by FROM issues WHERE id = ?")
+    .prepare("SELECT status, resolved_by, resolved_at FROM issues WHERE id = ?")
     .get(id)
   if (!current) throw new AppError("That issue was not found.")
   const resolvedBy = resolvedByFor(current.status, status, current.resolved_by, actor)
   const now = new Date().toISOString()
+  const resolvedAt = resolvedAtFor(
+    current.status,
+    status,
+    current.resolved_at,
+    now
+  )
   withTransaction(() => {
     if (status === "resolved") pauseRunningTimersForIssue(id)
     requireDb()
       .prepare(
-        "UPDATE issues SET status = ?, resolved_by = ?, updated_at = ? WHERE id = ?"
+        "UPDATE issues SET status = ?, resolved_by = ?, resolved_at = ?, updated_at = ? WHERE id = ?"
       )
-      .run(status, resolvedBy, now, id)
+      .run(status, resolvedBy, resolvedAt, now, id)
   })
   return getIssue(id)
 }
@@ -1637,6 +1677,454 @@ function deleteIssue(id) {
   return null
 }
 
+function cleanReportDate(value, label) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return null
+  }
+  try {
+    return cleanDueDate(value)
+  } catch {
+    throw new AppError(`Enter the ${label} as MM/DD/YYYY.`)
+  }
+}
+
+function cleanReportName(value, label) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return null
+  }
+  if (typeof value !== "string") throw new AppError(`That ${label} is not valid.`)
+  const name = value.trim()
+  if (!name || name.length > LIMITS.optionName) {
+    throw new AppError(`That ${label} is not valid.`)
+  }
+  return name
+}
+
+function startOfCalendarDay(day) {
+  let ms = Date.parse(`${day}T12:00:00.000Z`)
+  for (let step = 0; step < 48 && calendarDay(new Date(ms)) !== day; step += 1) {
+    ms += calendarDay(new Date(ms)) < day ? 60 * 60 * 1000 : -60 * 60 * 1000
+  }
+  let hi = ms
+  let lo = ms - 26 * 60 * 60 * 1000
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (calendarDay(new Date(mid)) === day) hi = mid
+    else lo = mid
+  }
+  return hi
+}
+
+function dayInRange(day, from, to) {
+  if (from && day < from) return false
+  if (to && day > to) return false
+  return true
+}
+
+function sameName(left, right) {
+  return (
+    String(left ?? "").localeCompare(String(right ?? ""), undefined, {
+      sensitivity: "base",
+    }) === 0
+  )
+}
+
+function readReportFilters(input, editor) {
+  const filters = input && typeof input === "object" && !Array.isArray(input) ? input : {}
+  const from = cleanReportDate(filters.from, "start date")
+  const to = cleanReportDate(filters.to, "end date")
+  if (from && to && from > to) {
+    throw new AppError("The start date must be on or before the end date.")
+  }
+  const projectId = optionalId(filters.projectId)
+  if (projectId) assertProject(projectId)
+  const programId = optionalId(filters.programId)
+  const routineId = optionalId(filters.routineId)
+  const typeId = optionalId(filters.typeId)
+  if (programId) {
+    const program = requireDb()
+      .prepare("SELECT project_id FROM programs WHERE id = ?")
+      .get(programId)
+    if (!program) throw new AppError("That program was not found.")
+    if (projectId && program.project_id !== projectId) {
+      throw new AppError("That program is not on this project.")
+    }
+  }
+  if (routineId) {
+    const routine = requireDb()
+      .prepare("SELECT project_id, program_id FROM routines WHERE id = ?")
+      .get(routineId)
+    if (!routine) throw new AppError("That routine was not found.")
+    if (projectId && routine.project_id !== projectId) {
+      throw new AppError("That routine is not on this project.")
+    }
+    if (programId && routine.program_id !== programId) {
+      throw new AppError("That routine is not in the selected program.")
+    }
+  }
+  if (typeId) {
+    const type = requireDb().prepare("SELECT id FROM issue_types WHERE id = ?").get(typeId)
+    if (!type) throw new AppError("That type was not found.")
+  }
+  const usernames = []
+  if (editor && Array.isArray(filters.usernames)) {
+    const seen = new Set()
+    for (const value of filters.usernames) {
+      const name = cleanActor(value)
+      const key = name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      usernames.push(name)
+    }
+  }
+  return {
+    from,
+    to,
+    projectId,
+    programId,
+    routineId,
+    typeId,
+    programName: programId ? null : cleanReportName(filters.programName, "program"),
+    routineName: routineId ? null : cleanReportName(filters.routineName, "routine"),
+    usernames,
+    rangeStart: from ? startOfCalendarDay(from) : null,
+    rangeEnd: to ? startOfNextDay(startOfCalendarDay(to) + 12 * 60 * 60 * 1000) : null,
+  }
+}
+
+function matchesIssueFilters(row, filters) {
+  if (filters.projectId && row.project_id !== filters.projectId) return false
+  if (filters.programId && row.program_id !== filters.programId) return false
+  if (filters.routineId && row.routine_id !== filters.routineId) return false
+  if (filters.typeId && row.type_id !== filters.typeId) return false
+  if (filters.programName && !sameName(row.program_name, filters.programName)) return false
+  if (filters.routineName && !sameName(row.routine_name, filters.routineName)) return false
+  return true
+}
+
+function userSelected(name, usernames) {
+  if (usernames.length === 0) return true
+  const key = accountName(name).toLowerCase()
+  return usernames.some((item) => item.toLowerCase() === key)
+}
+
+function addCount(map, name) {
+  const label = name || "None"
+  map.set(label, (map.get(label) ?? 0) + 1)
+}
+
+function sortedCounts(map) {
+  return [...map.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name))
+}
+
+function addSeconds(map, name, seconds) {
+  const label = name || "None"
+  map.set(label, (map.get(label) ?? 0) + seconds)
+}
+
+function sortedSeconds(map) {
+  return [...map.entries()]
+    .map(([name, seconds]) => ({ name, seconds }))
+    .sort((left, right) => right.seconds - left.seconds || left.name.localeCompare(right.name))
+}
+
+function eachDay(from, to) {
+  if (!from || !to) return null
+  const days = []
+  let cursor = startOfCalendarDay(from) + 12 * 60 * 60 * 1000
+  const end = startOfCalendarDay(to) + 12 * 60 * 60 * 1000
+  while (cursor <= end && days.length < 800) {
+    days.push(calendarDay(new Date(cursor)))
+    cursor = startOfNextDay(cursor) + 12 * 60 * 60 * 1000
+  }
+  return days
+}
+
+function reportOptions(editor) {
+  const db = requireDb()
+  return {
+    editor: editor === true,
+    projects: db
+      .prepare("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE")
+      .all()
+      .map((row) => ({ id: row.id, name: row.name })),
+    programs: db
+      .prepare(
+        "SELECT id, project_id, name FROM programs ORDER BY name COLLATE NOCASE"
+      )
+      .all()
+      .map((row) => ({ id: row.id, projectId: row.project_id, name: row.name })),
+    routines: db
+      .prepare(
+        `SELECT id, project_id, program_id, name FROM routines
+         ORDER BY name COLLATE NOCASE`
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        projectId: row.project_id,
+        programId: row.program_id,
+        name: row.name,
+      })),
+    types: listTypes().map((type) => ({ id: type.id, name: type.name })),
+    users: editor === true ? listUsers() : [],
+  }
+}
+
+function runReport(input, actor, editor) {
+  const me = cleanActor(actor)
+  const canSeeEveryone = editor === true
+  const filters = readReportFilters(input, canSeeEveryone)
+  const db = requireDb()
+  const resolvedRows = db
+    .prepare(
+      `SELECT
+         i.id,
+         i.name,
+         i.project_id,
+         pr.name AS project_name,
+         i.program_id,
+         p.name AS program_name,
+         i.routine_id,
+         r.name AS routine_name,
+         i.type_id,
+         t.name AS type_name,
+         i.resolved_by,
+         COALESCE(i.resolved_at, i.updated_at) AS resolved_at
+       FROM issues i
+       JOIN projects pr ON pr.id = i.project_id
+       LEFT JOIN programs p ON p.id = i.program_id
+       LEFT JOIN routines r ON r.id = i.routine_id
+       LEFT JOIN issue_types t ON t.id = i.type_id
+       WHERE i.status = 'resolved'`
+    )
+    .all()
+
+  const resolved = []
+  const resolvedDays = new Map()
+  const resolvedProjects = new Map()
+  const resolvedTypes = new Map()
+  const resolvedPrograms = new Map()
+  const resolvedRoutines = new Map()
+  const resolvedPeople = new Map()
+  for (const row of resolvedRows) {
+    if (!matchesIssueFilters(row, filters)) continue
+    const resolvedAt = Date.parse(row.resolved_at)
+    if (!Number.isFinite(resolvedAt)) continue
+    const day = calendarDay(new Date(resolvedAt))
+    if (!dayInRange(day, filters.from, filters.to)) continue
+    if (canSeeEveryone && !userSelected(row.resolved_by, filters.usernames)) continue
+    resolved.push({
+      id: row.id,
+      name: row.name,
+      projectName: row.project_name,
+      programName: row.program_name ?? null,
+      routineName: row.routine_name ?? null,
+      typeName: row.type_name ?? null,
+      resolvedBy: row.resolved_by ?? null,
+      resolvedAt: row.resolved_at,
+      day,
+    })
+    resolvedDays.set(day, (resolvedDays.get(day) ?? 0) + 1)
+    addCount(resolvedProjects, row.project_name)
+    addCount(resolvedTypes, row.type_name)
+    addCount(resolvedPrograms, row.program_name)
+    addCount(resolvedRoutines, row.routine_name)
+    addCount(resolvedPeople, row.resolved_by)
+  }
+  resolved.sort((left, right) => right.resolvedAt.localeCompare(left.resolvedAt) || left.name.localeCompare(right.name))
+
+  const nowMs = Date.now()
+  const sessions = timeTableReady()
+    ? db
+        .prepare(
+          `SELECT
+             s.id,
+             s.issue_id,
+             s.project_id,
+             s.issue_name,
+             s.project_name,
+             s.username,
+             s.started_at,
+             s.ended_at,
+             i.program_id,
+             i.routine_id,
+             i.type_id,
+             p.name AS program_name,
+             r.name AS routine_name,
+             t.name AS type_name,
+             pr.name AS live_project_name
+           FROM time_sessions s
+           LEFT JOIN issues i ON i.id = s.issue_id
+           LEFT JOIN programs p ON p.id = i.program_id
+           LEFT JOIN routines r ON r.id = i.routine_id
+           LEFT JOIN issue_types t ON t.id = i.type_id
+           LEFT JOIN projects pr ON pr.id = COALESCE(i.project_id, s.project_id)`
+        )
+        .all()
+    : []
+
+  const ownDays = new Map()
+  const totalDays = new Map()
+  const ownProjects = new Map()
+  const totalProjects = new Map()
+  const ownTypes = new Map()
+  const totalTypes = new Map()
+  const ownPrograms = new Map()
+  const totalPrograms = new Map()
+  const ownIssues = new Map()
+  const usersTime = new Map()
+  const timeLog = []
+  let ownSeconds = 0
+  let totalSeconds = 0
+
+  for (const session of sessions) {
+    const started = Date.parse(session.started_at)
+    const ended = session.ended_at ? Date.parse(session.ended_at) : nowMs
+    if (!Number.isFinite(started) || !Number.isFinite(ended) || ended <= started) continue
+    if (filters.projectId && session.project_id !== filters.projectId) continue
+    const needsIssue =
+      filters.programId ||
+      filters.routineId ||
+      filters.typeId ||
+      filters.programName ||
+      filters.routineName
+    if (needsIssue) {
+      if (!session.issue_id || !session.type_id) continue
+      if (
+        !matchesIssueFilters(
+          {
+            project_id: session.project_id,
+            program_id: session.program_id,
+            routine_id: session.routine_id,
+            type_id: session.type_id,
+            program_name: session.program_name,
+            routine_name: session.routine_name,
+          },
+          filters
+        )
+      ) {
+        continue
+      }
+    }
+    const clipStart =
+      filters.rangeStart === null ? started : Math.max(started, filters.rangeStart)
+    const clipEnd = filters.rangeEnd === null ? ended : Math.min(ended, filters.rangeEnd)
+    if (clipEnd <= clipStart) continue
+    const username = accountName(session.username)
+    const mine = username.toLowerCase() === me.toLowerCase()
+    const inEditorScope = canSeeEveryone && userSelected(username, filters.usernames)
+    const inTotal = canSeeEveryone ? inEditorScope : true
+    const inOwn = canSeeEveryone ? inEditorScope : mine
+    const slices = millisecondsByDay(clipStart, clipEnd)
+    let sessionSeconds = 0
+    for (const [day, milliseconds] of slices) {
+      const seconds = Math.floor(milliseconds / 1000)
+      if (seconds === 0) continue
+      sessionSeconds += seconds
+      if (inTotal) totalDays.set(day, (totalDays.get(day) ?? 0) + seconds)
+      if (inOwn) ownDays.set(day, (ownDays.get(day) ?? 0) + seconds)
+    }
+    if (sessionSeconds === 0) continue
+    const projectName = session.live_project_name || session.project_name || "None"
+    const issueKey = `${session.issue_id ?? ""}:${session.issue_name}:${projectName}`
+    const issueEntry = ownIssues.get(issueKey) ?? {
+      name: session.issue_name,
+      projectName,
+      seconds: 0,
+      totalSeconds: 0,
+    }
+    if (inTotal) {
+      totalSeconds += sessionSeconds
+      issueEntry.totalSeconds += sessionSeconds
+      addSeconds(totalProjects, projectName, sessionSeconds)
+      addSeconds(totalTypes, session.type_name, sessionSeconds)
+      addSeconds(totalPrograms, session.program_name, sessionSeconds)
+    }
+    if (inOwn) {
+      ownSeconds += sessionSeconds
+      issueEntry.seconds += sessionSeconds
+      addSeconds(ownProjects, projectName, sessionSeconds)
+      addSeconds(ownTypes, session.type_name, sessionSeconds)
+      addSeconds(ownPrograms, session.program_name, sessionSeconds)
+      if (canSeeEveryone) addSeconds(usersTime, username, sessionSeconds)
+      timeLog.push({
+        id: session.id,
+        issueName: session.issue_name,
+        projectName,
+        programName: session.program_name ?? null,
+        routineName: session.routine_name ?? null,
+        typeName: session.type_name ?? null,
+        username: canSeeEveryone ? username : me,
+        startedAt: session.started_at,
+        endedAt: session.ended_at,
+        seconds: sessionSeconds,
+        running: !session.ended_at,
+      })
+    }
+    if (inTotal || inOwn) ownIssues.set(issueKey, issueEntry)
+  }
+
+  timeLog.sort((left, right) => right.startedAt.localeCompare(left.startedAt))
+  const issueRows = [...ownIssues.values()]
+    .filter((row) => (canSeeEveryone ? row.seconds > 0 : row.totalSeconds > 0))
+    .sort(
+      (left, right) =>
+        right.totalSeconds - left.totalSeconds || left.name.localeCompare(right.name)
+    )
+
+  const dayKeys = eachDay(filters.from, filters.to) ?? [
+    ...new Set([...resolvedDays.keys(), ...ownDays.keys(), ...totalDays.keys()]),
+  ].sort()
+
+  return {
+    editor: canSeeEveryone,
+    resolvedCount: resolved.length,
+    ownSeconds,
+    totalSeconds,
+    resolved,
+    resolvedByDay: dayKeys.map((day) => ({
+      day,
+      count: resolvedDays.get(day) ?? 0,
+    })),
+    resolvedByProject: sortedCounts(resolvedProjects),
+    resolvedByType: sortedCounts(resolvedTypes),
+    resolvedByProgram: sortedCounts(resolvedPrograms),
+    resolvedByRoutine: sortedCounts(resolvedRoutines),
+    resolvedByPerson: sortedCounts(resolvedPeople),
+    timeByDay: dayKeys.map((day) => ({
+      day,
+      seconds: ownDays.get(day) ?? 0,
+      totalSeconds: totalDays.get(day) ?? 0,
+    })),
+    timeByIssue: issueRows,
+    timeByProject: mergeTimeGroups(ownProjects, totalProjects, canSeeEveryone),
+    timeByType: mergeTimeGroups(ownTypes, totalTypes, canSeeEveryone),
+    timeByProgram: mergeTimeGroups(ownPrograms, totalPrograms, canSeeEveryone),
+    timeByUser: canSeeEveryone ? sortedSeconds(usersTime) : [],
+    timeLog: canSeeEveryone
+      ? timeLog
+      : timeLog.filter((row) => row.username.toLowerCase() === me.toLowerCase()),
+  }
+}
+
+function mergeTimeGroups(own, total, editor) {
+  const names = new Set([...own.keys(), ...total.keys()])
+  return [...names]
+    .map((name) => ({
+      name,
+      seconds: own.get(name) ?? 0,
+      totalSeconds: total.get(name) ?? 0,
+    }))
+    .filter((row) => (editor ? row.seconds > 0 : row.totalSeconds > 0))
+    .sort(
+      (left, right) =>
+        right.totalSeconds - left.totalSeconds || left.name.localeCompare(right.name)
+    )
+}
+
 module.exports = {
   AppError,
   openDatabase,
@@ -1678,6 +2166,8 @@ module.exports = {
   assignIssue,
   releaseIssue,
   deleteIssue,
+  reportOptions,
+  runReport,
   ensureUser,
   listUsers,
   saveUserNames,

@@ -377,6 +377,10 @@ function registerHandlers() {
     })
   )
   handle("issues:delete", (payload) => db.deleteIssue(payloadOf(payload).id))
+  handle("reports:options", () => db.reportOptions(currentUserAccess().canEdit))
+  handle("reports:run", (payload) =>
+    db.runReport(payloadOf(payload), actor(), currentUserAccess().canEdit)
+  )
 
   handle("updates:check", () => publishUpdateOffer())
   handle("updates:installed", () =>
@@ -456,6 +460,11 @@ function installMenu() {
     {
       label: "View",
       submenu: [
+        {
+          label: "Reports",
+          click: () => mainWindow?.webContents.send("reports:open"),
+        },
+        { type: "separator" },
         { role: "reload" },
         { role: "resetZoom" },
         { role: "zoomIn" },

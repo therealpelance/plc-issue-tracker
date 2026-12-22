@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { version } from "../package.json"
 import type { ReactNode } from "react"
-import { ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
+import { BarChart3, ChevronRight, Database, Palette, Pencil, Plus, Tags, Trash2 } from "lucide-react"
 import { cn } from "cn"
 import { AppearanceDialog } from "@/components/appearance-dialog"
 import { HelpDialog } from "@/components/help-dialog"
@@ -19,6 +19,7 @@ import {
 import { NameDialog } from "@/components/name-dialog"
 import { ProjectSettingsDialog } from "@/components/project-settings-dialog"
 import { ProjectSidebar } from "@/components/project-sidebar"
+import { ReportsView } from "@/components/reports-view"
 import { OptionsDialog } from "@/components/options-dialog"
 import {
   AlertDialog,
@@ -102,7 +103,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
-  const [view, setView] = useState<"project" | "claims">("project")
+  const [view, setView] = useState<"project" | "claims" | "reports">("project")
   const [claimsLoaded, setClaimsLoaded] = useState(false)
   const [programs, setPrograms] = useState<NamedOption[]>([])
   const [routines, setRoutines] = useState<NamedOption[]>([])
@@ -175,6 +176,7 @@ function Tracker({ api }: { api: IssueHubApi }) {
   useEffect(() => api.onOpenAppearance(() => setAppearanceOpen(true)), [api])
   useEffect(() => api.onOpenUsers(() => setUsersOpen(true)), [api])
   useEffect(() => api.onOpenHelp(() => setHelpOpen(true)), [api])
+  useEffect(() => api.onOpenReports(() => showReports()), [api])
 
   useEffect(() => {
     if (!connection?.databasePath || connection.error) return
@@ -416,6 +418,11 @@ function Tracker({ api }: { api: IssueHubApi }) {
     setRoutineFilter("all")
     setSortKey("recent")
     setSortAscending(false)
+    setBanner(null)
+  }
+
+  function showReports() {
+    setView("reports")
     setBanner(null)
   }
 
@@ -814,6 +821,19 @@ function Tracker({ api }: { api: IssueHubApi }) {
         <div className="space-y-1 p-3">
           <Button
             variant="ghost"
+            aria-pressed={view === "reports"}
+            className={
+              view === "reports"
+                ? "w-full justify-start bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent"
+                : "w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            }
+            onClick={showReports}
+          >
+            <BarChart3 />
+            Reports
+          </Button>
+          <Button
+            variant="ghost"
             className="w-full justify-start text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={() => setTypesOpen(true)}
           >
@@ -854,7 +874,9 @@ function Tracker({ api }: { api: IssueHubApi }) {
             {banner}
           </div>
         ) : null}
-        {view === "claims" ? (
+        {view === "reports" ? (
+          <ReportsView api={api} />
+        ) : view === "claims" ? (
           <ClaimsView
             projects={projects}
             issues={issues}

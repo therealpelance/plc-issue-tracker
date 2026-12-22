@@ -183,7 +183,9 @@ export function HelpDialog({
               or in the sidebar, opens resolved-issue reports and time reports.
               Each report uses a list, bar graph, line graph, or pie chart.
               Filter by date, project, program, routine, and type. Dates are
-              MM/DD/YYYY.
+              MM/DD/YYYY. The resolved issues list shows the total time spent
+              on each issue, including time recorded by everyone, and you can
+              search that list.
             </p>
             <p>
               Time reports show the time you recorded. Combined totals include

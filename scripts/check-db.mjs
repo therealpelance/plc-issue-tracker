@@ -970,6 +970,7 @@ test("reports filter resolved issues and hide other people's time", () => {
     assert.equal(mine.editor, false)
     assert.equal(mine.resolvedCount, 1)
     assert.equal(mine.resolved[0].name, "Seal fault")
+    assert.equal(mine.resolved[0].totalSeconds, 5400)
     assert.equal(mine.ownSeconds, 1800)
     assert.equal(mine.totalSeconds, 5400)
     assert.equal(mine.timeByUser.length, 0)
@@ -999,6 +1000,30 @@ test("reports filter resolved issues and hide other people's time", () => {
       true
     )
     assert.equal(everyone.timeByType[0].seconds, 5400)
+    assert.equal(everyone.resolved[0].totalSeconds, 5400)
+
+    db.closeDatabase()
+    const extra = new DatabaseSync(file)
+    extra.prepare(
+      `INSERT INTO time_sessions (
+         id, issue_id, project_id, issue_name, project_name, username, started_at, ended_at, seconds
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      "ada-earlier",
+      issue.id,
+      project.id,
+      "Seal fault",
+      "Line 3",
+      "ada",
+      "2026-11-02T15:00:00.000Z",
+      "2026-11-02T15:10:00.000Z",
+      600
+    )
+    extra.close()
+    db.openDatabase(file)
+    const lifetime = db.runReport(filters, "ada", false)
+    assert.equal(lifetime.resolved[0].totalSeconds, 6000)
+    assert.equal(lifetime.totalSeconds, 5400)
 
     const outside = db.runReport(
       { ...filters, from: "12/11/2026", to: "12/12/2026" },

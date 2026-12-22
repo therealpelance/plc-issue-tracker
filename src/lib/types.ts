@@ -153,6 +153,7 @@ export type ResolvedReportRow = {
   resolvedBy: string | null
   resolvedAt: string
   day: string
+  totalSeconds: number
 }
 
 export type CountRow = {

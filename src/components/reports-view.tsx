@@ -595,37 +595,81 @@ function Empty({ children }: { children: string }) {
 }
 
 function ResolvedList({ result }: { result: ReportResult }) {
+  const [query, setQuery] = useState("")
+  const needle = query.trim().toLowerCase()
+  const rows = result.resolved.filter((row) => {
+    if (!needle) return true
+    const haystack = [
+      formatDate(row.resolvedAt),
+      row.name,
+      row.projectName,
+      row.programName ?? "",
+      row.routineName ?? "",
+      row.typeName ?? "",
+      row.resolvedBy ?? "",
+      formatDuration(row.totalSeconds),
+    ]
+      .join(" ")
+      .toLowerCase()
+    return haystack.includes(needle)
+  })
+
   if (result.resolved.length === 0) {
     return <Empty>No resolved issues match these filters.</Empty>
   }
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-muted/60 text-xs text-muted-foreground">
-          <tr>
-            <th className="px-3 py-2 font-medium">Resolved</th>
-            <th className="px-3 py-2 font-medium">Issue</th>
-            <th className="px-3 py-2 font-medium">Project</th>
-            <th className="px-3 py-2 font-medium">Program</th>
-            <th className="px-3 py-2 font-medium">Routine</th>
-            <th className="px-3 py-2 font-medium">Type</th>
-            <th className="px-3 py-2 font-medium">Resolved by</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.resolved.map((row) => (
-            <tr key={row.id} className="border-t">
-              <td className="px-3 py-2 whitespace-nowrap">{formatDate(row.resolvedAt)}</td>
-              <td className="px-3 py-2">{row.name}</td>
-              <td className="px-3 py-2">{row.projectName}</td>
-              <td className="px-3 py-2">{row.programName ?? "—"}</td>
-              <td className="px-3 py-2">{row.routineName ?? "—"}</td>
-              <td className="px-3 py-2">{row.typeName ?? "—"}</td>
-              <td className="px-3 py-2">{row.resolvedBy ?? "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-3">
+      <div className="max-w-sm space-y-1">
+        <Label htmlFor="resolved-search">Search</Label>
+        <Input
+          id="resolved-search"
+          value={query}
+          placeholder="Search resolved issues"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      {needle ? (
+        <p className="text-sm text-muted-foreground">
+          {rows.length} of {result.resolved.length} resolved{" "}
+          {result.resolved.length === 1 ? "issue" : "issues"}
+        </p>
+      ) : null}
+      {rows.length === 0 ? (
+        <Empty>No resolved issues match that search.</Empty>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted/60 text-xs text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 font-medium">Resolved</th>
+                <th className="px-3 py-2 font-medium">Issue</th>
+                <th className="px-3 py-2 font-medium">Project</th>
+                <th className="px-3 py-2 font-medium">Program</th>
+                <th className="px-3 py-2 font-medium">Routine</th>
+                <th className="px-3 py-2 font-medium">Type</th>
+                <th className="px-3 py-2 font-medium">Resolved by</th>
+                <th className="px-3 py-2 font-medium">Total time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className="border-t">
+                  <td className="px-3 py-2 whitespace-nowrap">{formatDate(row.resolvedAt)}</td>
+                  <td className="px-3 py-2">{row.name}</td>
+                  <td className="px-3 py-2">{row.projectName}</td>
+                  <td className="px-3 py-2">{row.programName ?? "—"}</td>
+                  <td className="px-3 py-2">{row.routineName ?? "—"}</td>
+                  <td className="px-3 py-2">{row.typeName ?? "—"}</td>
+                  <td className="px-3 py-2">{row.resolvedBy ?? "—"}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {formatDuration(row.totalSeconds)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

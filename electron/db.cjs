@@ -1937,6 +1937,7 @@ function runReport(input, actor, editor) {
   resolved.sort((left, right) => right.resolvedAt.localeCompare(left.resolvedAt) || left.name.localeCompare(right.name))
 
   const nowMs = Date.now()
+  const issueTotals = new Map()
   const sessions = timeTableReady()
     ? db
         .prepare(
@@ -1984,6 +1985,16 @@ function runReport(input, actor, editor) {
     const started = Date.parse(session.started_at)
     const ended = session.ended_at ? Date.parse(session.ended_at) : nowMs
     if (!Number.isFinite(started) || !Number.isFinite(ended) || ended <= started) continue
+    if (session.issue_id) {
+      let lifetime = 0
+      for (const milliseconds of millisecondsByDay(started, ended).values()) {
+        lifetime += Math.floor(milliseconds / 1000)
+      }
+      issueTotals.set(
+        session.issue_id,
+        (issueTotals.get(session.issue_id) ?? 0) + lifetime
+      )
+    }
     if (filters.projectId && session.project_id !== filters.projectId) continue
     const needsIssue =
       filters.programId ||
@@ -2065,6 +2076,10 @@ function runReport(input, actor, editor) {
       })
     }
     if (inTotal || inOwn) ownIssues.set(issueKey, issueEntry)
+  }
+
+  for (const row of resolved) {
+    row.totalSeconds = issueTotals.get(row.id) ?? 0
   }
 
   timeLog.sort((left, right) => right.startedAt.localeCompare(left.startedAt))

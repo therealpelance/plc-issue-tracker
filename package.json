@@ -1,7 +1,7 @@
 {
   "name": "issuehub",
   "private": true,
-  "version": "1.3.1",
+  "version": "1.3.2",
     "description": "Desktop issue tracker for a shared PLC logic database.",
   "type": "module",
   "main": "electron/main.cjs",

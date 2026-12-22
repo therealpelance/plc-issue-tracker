@@ -202,7 +202,12 @@ test("a changelog written with leading # marks still lists those bullets", () =>
   assert.deepEqual(updates.changesSince(text, "1.2.0", "1.2.1"), [
     {
       version: "1.2.1",
-      items: ['Added a "My Claims" section to display only issues you\'ve claimed'],
+      items: [
+        {
+          text: 'Added a "My Claims" section to display only issues you\'ve claimed',
+          indent: 0,
+        },
+      ],
     },
   ])
 })
@@ -223,14 +228,42 @@ test("the changelog keeps the bullets between the old version and the new one", 
   assert.deepEqual(updates.changesSince(text, "1.0.0", "1.2.0"), [
     {
       version: "1.2.0",
-      items: ["Hourly update check", "Update notice lists these changes"],
+      items: [
+        { text: "Hourly update check", indent: 0 },
+        { text: "Update notice lists these changes", indent: 0 },
+      ],
     },
-    { version: "1.1.0", items: ["Priority and due dates"] },
+    {
+      version: "1.1.0",
+      items: [{ text: "Priority and due dates", indent: 0 }],
+    },
   ])
   assert.deepEqual(updates.changesSince(text, "1.1.0", "1.2.0"), [
     {
       version: "1.2.0",
-      items: ["Hourly update check", "Update notice lists these changes"],
+      items: [
+        { text: "Hourly update check", indent: 0 },
+        { text: "Update notice lists these changes", indent: 0 },
+      ],
+    },
+  ])
+})
+
+test("an indented changelog line keeps its indent", () => {
+  const text = `
+1.3.2
+- Added time tracking
+\t- Click Start issue
+    - Time adds up
+`
+  assert.deepEqual(updates.changesSince(text, "1.3.1", "1.3.2"), [
+    {
+      version: "1.3.2",
+      items: [
+        { text: "Added time tracking", indent: 0 },
+        { text: "Click Start issue", indent: 4 },
+        { text: "Time adds up", indent: 4 },
+      ],
     },
   ])
 })

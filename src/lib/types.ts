@@ -98,7 +98,7 @@ export type UpdateOffer = {
 export type InstalledUpdate = {
   version: string
   previousVersion: string
-  changes: { version: string; items: string[] }[]
+  changes: { version: string; items: { text: string; indent: number }[] }[]
 }
 
 export type LogixImportResult = {

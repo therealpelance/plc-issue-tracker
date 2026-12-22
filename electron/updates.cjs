@@ -236,10 +236,18 @@ function writeAcknowledgedVersion(userDir, version) {
   }
 }
 
+function indentWidth(prefix) {
+  let width = 0
+  for (const character of prefix) width += character === "\t" ? 4 : 1
+  return width
+}
+
 function parseChangelog(text) {
   const sections = []
   let current = null
   for (const raw of String(text ?? "").split(/\r?\n/)) {
+    const leading = raw.match(/^[ \t]*/)?.[0] ?? ""
+    const indent = indentWidth(leading)
     const line = raw.trim()
     if (!line) continue
     const content = line.replace(/^#+\s*/, "")
@@ -254,11 +262,13 @@ function parseChangelog(text) {
     if (!current) continue
     const bullet = line.startsWith("#") ? content.match(/^[-*]\s+(.+)$/) : null
     if (line.startsWith("#")) {
-      if (bullet && bullet[1].trim()) current.items.push(bullet[1].trim())
+      if (bullet && bullet[1].trim()) {
+        current.items.push({ text: bullet[1].trim(), indent })
+      }
       continue
     }
     const item = content.replace(/^[-*]\s+/, "").trim()
-    if (item) current.items.push(item)
+    if (item) current.items.push({ text: item, indent })
   }
   return sections
 }

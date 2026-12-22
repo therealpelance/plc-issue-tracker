@@ -68,7 +68,17 @@ export function UpdateNotice({
                   ) : null}
                   <ul className="list-disc space-y-1 pl-5 text-sm">
                     {change.items.map((item, index) => (
-                      <li key={`${change.version}-${index}`}>{item}</li>
+                      <li
+                        key={`${change.version}-${index}`}
+                        className={item.indent > 0 ? "list-[circle]" : undefined}
+                        style={
+                          item.indent > 0
+                            ? { marginLeft: `${item.indent * 0.4}rem` }
+                            : undefined
+                        }
+                      >
+                        {item.text}
+                      </li>
                     ))}
                   </ul>
                 </div>
